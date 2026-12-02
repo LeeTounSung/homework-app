@@ -942,7 +942,7 @@ export default function HomeworkDetailPage() {
                       boxShadow: '0 3px 8px rgba(14, 165, 233, 0.35)',
                       transition: 'all 0.2s'
                     }}
-                    title="문제집 푼 페이지를 사진으로 한 번에 올려 liquid/d1.2-ultra로 자동 채점합니다"
+                    title="문제집 푼 페이지를 사진으로 한 번에 올려 liquid/d1.3-ultra로 자동 채점합니다"
                   >
                     <span>📸 한번에 올리기</span>
                   </button>

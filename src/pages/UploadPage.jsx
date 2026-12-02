@@ -599,7 +599,7 @@ export default function UploadPage() {
             {isExtractingLatex && (
               <span style={{ fontSize: '12px', color: '#FFD700', display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <span className="spinner" style={{ width: '12px', height: '12px', border: '2px solid #555', borderTop: '2px solid #FFD700', borderRadius: '50%', display: 'inline-block', animation: 'spin 1s linear infinite' }}></span>
-                ⚡ TypeSafe Jev-1.14 필기 수식 인식 중...
+                ⚡ Liquid d1.3-ultra 필기 수식 인식 중...
               </span>
             )}
           </div>

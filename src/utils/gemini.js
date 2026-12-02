@@ -565,7 +565,7 @@ export const callJevVisionToMath = async (imageInput, openrouterKey = '', correc
   }
 
   const payload = {
-    model: 'typesafe/jev-1.14',
+    model: 'liquid/d1.3-ultra',
     state: [
       stateInstructions,
       { type: 'image_url', image_url: { url: fullDataUrl } }
@@ -579,7 +579,7 @@ export const callJevVisionToMath = async (imageInput, openrouterKey = '', correc
       'Authorization': `Bearer ${activeKey}`,
       'Content-Type': 'application/json',
       'HTTP-Referer': 'https://leetounsung.github.io/homework-app/',
-      'X-Title': 'TypeSafe Jev 1.14 Handwriting Math Recognition'
+      'X-Title': 'Liquid d1.3-ultra Handwriting Math Recognition'
     },
     body: JSON.stringify(payload)
   });
@@ -626,13 +626,13 @@ export const extractStudentMathToLatex = async (geminiKey, imageInput, openroute
   return await callGeminiVisionToLatex(imageInput, activeGeminiKey, activeOrKey);
 };
 
-export const callTypeSafeJevDecisions = async (openrouterKey, correctAnswer, studentAnswer, model = 'typesafe/jev-1.14', imageInput = null) => {
+export const callTypeSafeJevDecisions = async (openrouterKey, correctAnswer, studentAnswer, model = 'liquid/d1.3-ultra', imageInput = null) => {
   const activeKey = (openrouterKey && openrouterKey.trim()) || DEFAULT_OPENROUTER_KEY || '';
   if (!activeKey) {
     throw new Error('TypeSafe Jev API 키(OpenRouter)가 설정되지 않았거나 삭제되었습니다. 호출을 차단합니다.');
   }
 
-  const selectedModel = model || 'typesafe/jev-1.14';
+  const selectedModel = model || 'liquid/d1.3-ultra';
   const url = 'https://openrouter.ai/api/alpha/decisions';
 
   let statePayload = `[Math Equivalence Verification Task]\nStudent Answer: ${studentAnswer}\nOfficial Answer Key: ${correctAnswer}\nEvaluate if student answer is mathematically equivalent to the official key, accounting for Korean mathematical terms (e.g., '파이'/'원주율'=π, '루트'=√, '세타'=θ, '3분의 10파이'=10π/3, '마이너스'='-'), or matches the correct multiple-choice option number (1~5 or ①~⑤).`;
@@ -724,7 +724,7 @@ export const callTypeSafeJevDecisions = async (openrouterKey, correctAnswer, stu
   };
 };
 
-export const testJevConnection = async (apiKey, model = 'typesafe/jev-1.14') => {
+export const testJevConnection = async (apiKey, model = 'liquid/d1.3-ultra') => {
   const activeKey = (apiKey && apiKey.trim()) || DEFAULT_OPENROUTER_KEY || '';
   if (!activeKey) {
     throw new Error('OpenRouter API 키가 설정되지 않았습니다.');
@@ -909,11 +909,11 @@ export const checkMathEquivalenceWithAI = async (aiConfig, correctAnswer, studen
     }
   }
 
-  // FAST-PATH 1: Try TypeSafe Jev 1.14 Decisions API only if OpenRouter key is configured
+  // FAST-PATH 1: Try Liquid d1.3-ultra Decisions API only if OpenRouter key is configured
   const orKey = ((typeof aiConfig === 'object' && aiConfig?.openrouterApiKey) || DEFAULT_OPENROUTER_KEY || '').trim();
   if (orKey) {
     try {
-      const orModel = (typeof aiConfig === 'object' && aiConfig?.openrouterModel) || 'typesafe/jev-1.14';
+      const orModel = (typeof aiConfig === 'object' && aiConfig?.openrouterModel) || 'liquid/d1.3-ultra';
       const jevRes = await callTypeSafeJevDecisions(orKey, correctAnswer, studentAnswer, orModel);
       
       const probPercent = Math.round((jevRes.noul ?? (jevRes.isEquivalent ? 1 : 0)) * 100);
@@ -923,7 +923,7 @@ export const checkMathEquivalenceWithAI = async (aiConfig, correctAnswer, studen
         return `[채점 결과]
 ⭕ 정답
 
-[⚡ TypeSafe Jev 1.14 검정 판정]
+[⚡ Liquid d1.3-ultra 검정 판정]
 - 공식 정답: ${correctAnswer}
 - 학생 답안: ${studentAnswer}
 - 동치 판정: 완벽한 수학적 동치 (EQUIVALENT)
@@ -933,7 +933,7 @@ export const checkMathEquivalenceWithAI = async (aiConfig, correctAnswer, studen
         return `[채점 결과]
 ❌ 오답
 
-[⚡ TypeSafe Jev 1.14 검정 판정]
+[⚡ Liquid d1.3-ultra 검정 판정]
 - 공식 정답: ${correctAnswer}
 - 학생 답안: ${studentAnswer}
 - 동치 판정: 불일치 (DIFFERENT)
@@ -1101,7 +1101,7 @@ ${numListStr}
 
 /**
  * 문제집 페이지 사진 여러 장을 Vision OCR로 읽고,
- * 각 문항을 OpenRouter Decisions API (liquid/d1.2-ultra)로 정답표와 비교 채점
+ * 각 문항을 OpenRouter Decisions API (liquid/d1.3-ultra)로 정답표와 비교 채점
  */
 export const gradeWorkbookPagesWithD12Ultra = async (
   aiConfig,
@@ -1111,7 +1111,7 @@ export const gradeWorkbookPagesWithD12Ultra = async (
 ) => {
   const openrouterKey = (aiConfig?.openrouterApiKey && aiConfig.openrouterApiKey.trim()) || DEFAULT_OPENROUTER_KEY || '';
   if (!openrouterKey) {
-    throw new Error('d1.2-ultra 채점을 위해 OpenRouter API 키가 필요합니다. 관리자 설정에서 OpenRouter API 키를 입력해주세요.');
+    throw new Error('d1.3-ultra 채점을 위해 OpenRouter API 키가 필요합니다. 관리자 설정에서 OpenRouter API 키를 입력해주세요.');
   }
 
   const expectedNums = problemMetaList.map(p => p.problemNumber);
@@ -1139,7 +1139,7 @@ export const gradeWorkbookPagesWithD12Ultra = async (
     return { results: [], extractedCount: 0 };
   }
 
-  // 2단계: liquid/d1.2-ultra로 정답표 대비 채점
+  // 2단계: liquid/d1.3-ultra로 정답표 대비 채점
   const results = [];
   for (let i = 0; i < extractedList.length; i++) {
     const item = extractedList[i];
@@ -1148,7 +1148,7 @@ export const gradeWorkbookPagesWithD12Ultra = async (
       stage: 'grade',
       current: i + 1,
       total: extractedList.length,
-      message: `liquid/d1.2-ultra 채점 중 (${i + 1}/${extractedList.length}문항 · ${item.num}번)...`
+      message: `liquid/d1.3-ultra 채점 중 (${i + 1}/${extractedList.length}문항 · ${item.num}번)...`
     });
 
     const correctAns = meta?.correctAnswer !== undefined && meta?.correctAnswer !== null
@@ -1165,7 +1165,7 @@ export const gradeWorkbookPagesWithD12Ultra = async (
         pageIndex: item.pageIndex,
         pageImage: item.pageImage,
         status: 'indeterminate',
-        model: 'liquid/d1.2-ultra',
+        model: 'liquid/d1.3-ultra',
         aiFeedback: `📸 [문제집 사진 제출] 인식된 답안: [${item.answer}]${item.work ? `\n풀이 요약: ${item.work}` : ''}\n⚠️ 정답표가 등록되지 않아 자동 채점 보류 (선생님 확인 필요)`
       });
       continue;
@@ -1176,7 +1176,7 @@ export const gradeWorkbookPagesWithD12Ultra = async (
         openrouterKey,
         correctAns,
         item.answer,
-        'liquid/d1.2-ultra'
+        'liquid/d1.3-ultra'
       );
       const isCorrect = Boolean(dec.isEquivalent);
       results.push({
@@ -1190,11 +1190,11 @@ export const gradeWorkbookPagesWithD12Ultra = async (
         status: isCorrect ? 'correct' : 'incorrect',
         score: dec.score,
         confidence: dec.confidence,
-        model: dec.model || 'liquid/d1.2-ultra',
-        aiFeedback: `${isCorrect ? '⭕ [정답 - liquid/d1.2-ultra]' : '❌ [오답 - liquid/d1.2-ultra]'}\n• 사진 인식 답안: ${item.answer}\n• 공식 정답: ${correctAns}${item.work ? `\n• 풀이 메모: ${item.work}` : ''}`
+        model: dec.model || 'liquid/d1.3-ultra',
+        aiFeedback: `${isCorrect ? '⭕ [정답 - liquid/d1.3-ultra]' : '❌ [오답 - liquid/d1.3-ultra]'}\n• 사진 인식 답안: ${item.answer}\n• 공식 정답: ${correctAns}${item.work ? `\n• 풀이 메모: ${item.work}` : ''}`
       });
     } catch (err) {
-      console.warn(`d1.2-ultra grading failed for #${item.num}, falling back to local normalization:`, err);
+      console.warn(`d1.3-ultra grading failed for #${item.num}, falling back to local normalization:`, err);
       const normStud = normalizeKoreanMath(normalizeChoiceNumber(item.answer));
       const normCorr = normalizeKoreanMath(normalizeChoiceNumber(correctAns));
       const isMatch = normStud !== '' && normStud === normCorr;
@@ -1207,7 +1207,7 @@ export const gradeWorkbookPagesWithD12Ultra = async (
         pageIndex: item.pageIndex,
         pageImage: item.pageImage,
         status: isMatch ? 'correct' : 'incorrect',
-        model: 'liquid/d1.2-ultra (폴백)',
+        model: 'liquid/d1.3-ultra (폴백)',
         aiFeedback: `${isMatch ? '⭕ [정답]' : '❌ [오답]'}\n• 사진 인식 답안: ${item.answer}\n• 공식 정답: ${correctAns}${item.work ? `\n• 풀이 메모: ${item.work}` : ''}`
       });
     }

@@ -251,9 +251,9 @@ export const HomeworkProvider = ({ children }) => {
 
   const [openrouterModel, setOpenrouterModel] = useState(() => {
     const saved = localStorage.getItem('openrouterModel');
-    if (!saved || saved === 'typesafe/jev-1.13') {
-      localStorage.setItem('openrouterModel', 'typesafe/jev-1.14');
-      return 'typesafe/jev-1.14';
+    if (!saved || saved === 'typesafe/jev-1.13' || saved === 'typesafe/jev-1.14' || saved === 'liquid/d1.2-ultra') {
+      localStorage.setItem('openrouterModel', 'liquid/d1.3-ultra');
+      return 'liquid/d1.3-ultra';
     }
     return saved;
   });
@@ -446,7 +446,7 @@ export const HomeworkProvider = ({ children }) => {
       else localStorage.removeItem('openrouterApiKey');
     }
     if (oModel !== undefined) {
-      const finalModel = (oModel && oModel.trim()) ? oModel.trim() : 'typesafe/jev-1.14';
+      const finalModel = (oModel && oModel.trim()) ? oModel.trim() : 'liquid/d1.3-ultra';
       setOpenrouterModel(finalModel);
       localStorage.setItem('openrouterModel', finalModel);
     }
@@ -494,7 +494,7 @@ export const HomeworkProvider = ({ children }) => {
   };
 
   const saveOpenrouterModel = (model) => {
-    const finalModel = (model && model.trim()) ? model.trim() : 'typesafe/jev-1.14';
+    const finalModel = (model && model.trim()) ? model.trim() : 'liquid/d1.3-ultra';
     setOpenrouterModel(finalModel);
     localStorage.setItem('openrouterModel', finalModel);
   };
@@ -520,7 +520,7 @@ export const HomeworkProvider = ({ children }) => {
     provider: aiProvider || 'jev',
     geminiApiKey: (geminiApiKey || '').trim(),
     openrouterApiKey: (openrouterApiKey || '').trim(),
-    openrouterModel: (openrouterModel && openrouterModel.trim()) || 'typesafe/jev-1.14',
+    openrouterModel: (openrouterModel && openrouterModel.trim()) || 'liquid/d1.3-ultra',
     deepseekApiKey: (deepseekApiKey || '').trim(),
     deepseekModel: (deepseekModel && deepseekModel !== 'deepseek-chat') ? deepseekModel : 'deepseek-v4-flash-vision-exp',
     musesparkApiKey: (musesparkApiKey || '').trim(),

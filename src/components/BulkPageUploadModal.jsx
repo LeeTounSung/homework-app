@@ -210,7 +210,7 @@ export default function BulkPageUploadModal({
               <span>문제집 페이지 한번에 올리기</span>
             </h3>
             <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#94A3B8' }}>
-              문제집에 푼 페이지를 찍어 올리면 <strong style={{ color: '#E2E8F0' }}>liquid/d1.2-ultra</strong>가 정답표와 비교해 한번에 채점합니다.
+              문제집에 푼 페이지를 찍어 올리면 <strong style={{ color: '#E2E8F0' }}>liquid/d1.3-ultra</strong>가 정답표와 비교해 한번에 채점합니다.
             </p>
           </div>
           <button
@@ -318,7 +318,7 @@ export default function BulkPageUploadModal({
           </div>
         )}
 
-        {/* 모달 내부 전용 d1.2-ultra 채점하기 버튼 */}
+        {/* 모달 내부 전용 d1.3-ultra 채점하기 버튼 */}
         <button
           type="button"
           disabled={isGrading || pages.length === 0}
@@ -347,7 +347,7 @@ export default function BulkPageUploadModal({
               <span>{progressText || '채점 진행 중...'}</span>
             </>
           ) : (
-            <span>⚡ d1.2-ultra로 한번에 채점하기 ({pages.length}장)</span>
+            <span>⚡ d1.3-ultra로 한번에 채점하기 ({pages.length}장)</span>
           )}
         </button>
 
@@ -381,7 +381,7 @@ export default function BulkPageUploadModal({
                 ✅ 채점 완료 {savedDone ? '(숙제 현황에 자동 반영됨)' : ''}
               </div>
               <span style={{ fontSize: '11px', color: '#38BDF8', fontWeight: '700' }}>
-                엔진: liquid/d1.2-ultra
+                엔진: liquid/d1.3-ultra
               </span>
             </div>
 
