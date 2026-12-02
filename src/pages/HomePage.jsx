@@ -164,13 +164,32 @@ export default function HomePage() {
   });
 
   useEffect(() => {
+    // 레거시 중복 키(v1, v2) 정리하여 localStorage 5MB 용량 초과(설정 초기화 증상) 방지
+    try {
+      localStorage.removeItem('homework_app_school_materials_v2');
+      localStorage.removeItem('homework_app_school_materials_v1');
+    } catch (e) {}
+
     const fetchPublicSchoolMaterials = async () => {
       try {
         const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '') + '/';
         const res = await fetch(`${base}schoolMaterials.json?t=${Date.now()}`);
-        if (!res.ok) return;
-        const publicList = await res.json();
-        if (!Array.isArray(publicList)) return;
+        const publicList = res.ok ? await res.json() : [];
+
+        // 구글 시트 클라우드(type=school)에서도 실시간 추가분 병합
+        let cloudList = [];
+        try {
+          const cloudRes = await fetch('https://script.google.com/macros/s/AKfycbzSuv0sy4Pvu5OUFntV-x1HCmrceq3qi82O-5asrh6JSERrWi2hGtpAvhfxN1UOsHgg/exec?type=school');
+          if (cloudRes.ok) {
+            const cloudJson = await cloudRes.json();
+            if (cloudJson && cloudJson.ok && Array.isArray(cloudJson.items)) {
+              cloudList = cloudJson.items;
+            }
+          }
+        } catch (e) {}
+
+        const combinedRemote = [...cloudList, ...(Array.isArray(publicList) ? publicList : [])];
+        if (combinedRemote.length === 0) return;
 
         let deletedIds = [];
         try {
@@ -180,18 +199,23 @@ export default function HomePage() {
         const deletedSet = new Set(Array.isArray(deletedIds) ? deletedIds : []);
 
         setSchoolMaterials(prev => {
-          const publicMap = new Map(publicList.filter(p => p && !deletedSet.has(p.id)).map(p => [p.id, p]));
-          const updatedPrev = prev.map(item => publicMap.has(item.id) ? { ...item, ...publicMap.get(item.id) } : item);
-          const existingIds = new Set(updatedPrev.map(item => item.id));
-          const newItems = publicList.filter(p => p && !deletedSet.has(p.id) && !existingIds.has(p.id));
+          const remoteMap = new Map(combinedRemote.filter(p => p && !deletedSet.has(p.id)).map(p => [String(p.id), p]));
+          const updatedPrev = prev.map(item => {
+            const r = remoteMap.get(String(item.id));
+            return r ? (item.locallyEdited ? { ...r, ...item } : { ...item, ...r }) : item;
+          });
+          const existingIds = new Set(updatedPrev.map(item => String(item.id)));
+          const newItems = combinedRemote.filter(p => p && !deletedSet.has(p.id) && !existingIds.has(String(p.id)));
           const merged = [...newItems, ...updatedPrev];
           try {
             localStorage.setItem('homework_app_school_materials_v3', JSON.stringify(merged));
-          } catch (e) {}
+          } catch (e) {
+            console.warn('schoolMaterials localStorage quota warning:', e);
+          }
           return merged;
         });
       } catch (e) {
-        console.warn('schoolMaterials.json fetch skipped:', e);
+        console.warn('schoolMaterials fetch skipped:', e);
       }
     };
     fetchPublicSchoolMaterials();
@@ -239,10 +263,9 @@ export default function HomePage() {
     setSchoolMaterials(list);
     try {
       localStorage.setItem('homework_app_school_materials_v3', JSON.stringify(list));
-      localStorage.setItem('homework_app_school_materials_v2', JSON.stringify(list));
-      localStorage.setItem('homework_app_school_materials_v1', JSON.stringify(list));
     } catch (e) {
-      console.error('Failed to save school materials', e);
+      console.error('Failed to save school materials (quota):', e);
+      alert('⚠️ 브라우저 저장 공간이 부족합니다. 오래된 사진 자료를 일부 정리하거나 PDF 링크로 등록해 주세요.');
     }
   };
 

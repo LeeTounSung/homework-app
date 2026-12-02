@@ -14,6 +14,7 @@ const SUBJECT_TABS = [
 ];
 
 const LOCAL_STORAGE_KEY = 'homework_app_math_videos_v1';
+const CLOUD_SYNC_URL = 'https://script.google.com/macros/s/AKfycbzSuv0sy4Pvu5OUFntV-x1HCmrceq3qi82O-5asrh6JSERrWi2hGtpAvhfxN1UOsHgg/exec';
 
 /**
  * 유튜브 / 구글 드라이브 / 비메오 / 일반 URL을 iframe 임베드 정보로 변환
@@ -117,20 +118,36 @@ export default function MathLearning({ studentName, isAdmin = false }) {
   }, [userKey, isAdmin]);
 
   useEffect(() => {
-    const fetchPublic = async () => {
+    const fetchPublicAndCloud = async () => {
+      const mergedRemote = [];
+      try {
+        const cloudRes = await fetch(`${CLOUD_SYNC_URL}?type=videos`);
+        if (cloudRes.ok) {
+          const cloudJson = await cloudRes.json();
+          if (cloudJson && cloudJson.ok && Array.isArray(cloudJson.items)) {
+            mergedRemote.push(...cloudJson.items.filter(v => v && v.url));
+          }
+        }
+      } catch (e) {
+        console.warn('Cloud MathVideos fetch skipped:', e);
+      }
       try {
         const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '') + '/';
         const res = await fetch(`${base}mathVideos.json?t=${Date.now()}`);
-        if (!res.ok) return;
-        const list = await res.json();
-        if (Array.isArray(list)) {
-          setPublicVideos(list.filter(v => v && v.url));
+        if (res.ok) {
+          const list = await res.json();
+          if (Array.isArray(list)) {
+            mergedRemote.push(...list.filter(v => v && v.url));
+          }
         }
       } catch (e) {
         console.warn('mathVideos.json fetch skipped:', e);
       }
+      if (mergedRemote.length > 0) {
+        setPublicVideos(mergedRemote);
+      }
     };
-    fetchPublic();
+    fetchPublicAndCloud();
   }, []);
 
   const isCommonVideo = (v) => {
@@ -239,6 +256,12 @@ export default function MathLearning({ studentName, isAdmin = false }) {
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(nextLocal));
     } catch {}
+    // 구글 시트 클라우드 실시간 저장 (재로그인·타 기기 반영)
+    fetch(CLOUD_SYNC_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ type: 'videos', action: 'add', ...entry })
+    }).catch(() => {});
     setSelectedVideo(entry);
     setNewUrl('');
     setNewTitle('');
@@ -271,6 +294,11 @@ export default function MathLearning({ studentName, isAdmin = false }) {
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(nextLocal));
     } catch {}
+    fetch(CLOUD_SYNC_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ type: 'videos', action: 'delete', id })
+    }).catch(() => {});
     if (selectedVideo && String(selectedVideo.id) === String(id)) {
       setSelectedVideo(null);
     }
