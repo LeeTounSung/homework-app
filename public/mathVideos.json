@@ -1,0 +1,10 @@
+[
+  {
+    "id": "sample-welcome",
+    "title": "[안내] 상단 '+ 영상 추가' 버튼으로 유튜브 URL을 넣으면 바로 재생됩니다",
+    "subject": "공통수학1",
+    "unit": "사용 안내",
+    "url": "",
+    "note": "유튜브(watch, youtu.be, shorts, 재생목록), 구글 드라이브 영상 링크를 지원합니다."
+  }
+]

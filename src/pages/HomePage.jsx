@@ -5,6 +5,7 @@ import { analyzeStudentProgress } from '../utils/gemini';
 import AdmissionBanner from '../components/AdmissionBanner';
 import ViewModeToggle from '../components/ViewModeToggle';
 import StudyTimer from '../components/StudyTimer';
+import MathLearning from '../components/MathLearning';
 
 const formatDriveImageUrl = (url) => {
   if (!url || typeof url !== 'string') return url;
@@ -219,7 +220,7 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    if (!isDesktopMode && activeTab === 'mathArchive') {
+    if (!isDesktopMode && (activeTab === 'mathArchive' || activeTab === 'mathLearning')) {
       setActiveTab('homework');
     }
   }, [isDesktopMode, activeTab]);
@@ -873,7 +874,8 @@ export default function HomePage() {
     { id: 'timer', label: '타이머', fullLabel: '스터디 타이머', icon: '⏰' }
   ];
   const desktopOnlyTabs = [
-    { id: 'mathArchive', label: '수학자료', fullLabel: '수학자료', icon: '📁' }
+    { id: 'mathArchive', label: '수학자료', fullLabel: '수학자료', icon: '📁' },
+    { id: 'mathLearning', label: '수학학습', fullLabel: '수학학습', icon: '🎬' }
   ];
   const allNavTabs = isDesktopMode ? [...navTabs, ...desktopOnlyTabs] : navTabs;
   const currentTabMeta = allNavTabs.find(t => t.id === activeTab) || navTabs[0];
@@ -2534,6 +2536,9 @@ export default function HomePage() {
         ) : activeTab === 'timer' ? (
           // --- ⏰ 스터디 타이머 탭 (모바일 · PC 공용) ---
           <StudyTimer studentName={currentUser} />
+        ) : activeTab === 'mathLearning' && isDesktopMode ? (
+          // --- 🎬 PC 전용 수학학습 (유튜브 등 영상 강의실) ---
+          <MathLearning />
         ) : activeTab === 'mathArchive' && isDesktopMode ? (
           // --- 📁 PC 전용 공통 수학자료 탭 (과목 -> 단원 2단 탭 + 1줄 게시판 리스트) ---
           (() => {
