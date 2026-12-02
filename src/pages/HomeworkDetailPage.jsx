@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useHomework } from '../context/HomeworkContext';
 import ViewModeToggle from '../components/ViewModeToggle';
+import BulkPageUploadModal from '../components/BulkPageUploadModal';
 import { autoGradeProblemSubmission, solveProblemWithAI, checkMathEquivalenceWithAI, normalizeKoreanMath, normalizeChoiceNumber, isValidImageUrl } from '../utils/gemini';
 
 const formatGroupLabel = (label) => {
@@ -70,6 +71,7 @@ export default function HomeworkDetailPage() {
   // Bulk AI Grading State
   const [isBulkAiGrading, setIsBulkAiGrading] = useState(false);
   const [bulkGradingProgress, setBulkGradingProgress] = useState({ current: 0, total: 0 });
+  const [isBulkUploadModalOpen, setIsBulkUploadModalOpen] = useState(false);
 
   // Timer logic for Autonomous Online Tests
   const [timerStatus, setTimerStatus] = useState('idle'); // 'idle', 'running', 'paused'
@@ -921,6 +923,29 @@ export default function HomeworkDetailPage() {
                       </>
                     )}
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsBulkUploadModalOpen(true)}
+                    style={{
+                      padding: '9px 14px',
+                      borderRadius: '8px',
+                      border: '1px solid rgba(56, 189, 248, 0.5)',
+                      background: 'linear-gradient(135deg, #0284C7, #0EA5E9)',
+                      color: '#ffffff',
+                      fontWeight: 'bold',
+                      fontSize: '13px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      boxShadow: '0 3px 8px rgba(14, 165, 233, 0.35)',
+                      transition: 'all 0.2s'
+                    }}
+                    title="문제집 푼 페이지를 사진으로 한 번에 올려 liquid/d1.2-ultra로 자동 채점합니다"
+                  >
+                    <span>📸 한번에 올리기</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -1314,6 +1339,14 @@ export default function HomeworkDetailPage() {
           </div>
         </div>
       )}
+
+      <BulkPageUploadModal
+        isOpen={isBulkUploadModalOpen}
+        onClose={() => setIsBulkUploadModalOpen(false)}
+        hw={hw}
+        aiConfig={aiConfig}
+        evaluateProblemsBatch={evaluateProblemsBatch}
+      />
 
     </div>
   );

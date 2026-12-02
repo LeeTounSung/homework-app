@@ -1043,3 +1043,175 @@ ${JSON.stringify(incorrectProblems, null, 2)}
 
   return await callAIAPI(aiConfig, prompt, null);
 };
+
+/**
+ * 문제집 페이지 사진 1장에서 학생이 푼 문제 번호별 최종 답안을 JSON으로 추출 (Vision OCR)
+ */
+export const extractWorkbookPageAnswers = async (aiConfig, pageBase64, expectedNumbers = []) => {
+  const openrouterKey = (aiConfig?.openrouterApiKey && aiConfig.openrouterApiKey.trim()) || DEFAULT_OPENROUTER_KEY || '';
+  const geminiKey = (aiConfig?.geminiApiKey && aiConfig.geminiApiKey.trim()) || '';
+
+  const numListStr = expectedNumbers.length > 0 ? expectedNumbers.join(', ') : '사진 속 모든 번호';
+  const prompt = `당신은 수학 문제집 손글씨 답안 판독 전문가입니다.
+첨부된 문제집 페이지 사진에서 학생이 직접 풀고 적은 **문제 번호별 최종 답안**을 모두 찾아 추출하세요.
+
+[이 숙제의 전체 문항 번호 목록]
+${numListStr}
+
+[추출 규칙]
+1. 사진에 실제로 보이고 학생이 풀거나 답을 표시한 문항만 추출하세요 (사진에 없거나 완전히 빈칸인 문항은 제외).
+2. 객관식 동그라미/체크(①~⑤)가 되어 있으면 "①", "②", "③", "④", "⑤" 또는 숫자 "1"~"5"로 표기하세요.
+3. 주관식/서술형 최종 답안은 분수(예: 3/4), 루트(예: 2√3), 파이(예: 4π), 음수/정수/수식 그대로 정확히 적으세요.
+4. 반드시 아래 순수 JSON 형식으로만 응답하세요 (설명 문장 금지):
+{
+  "answers": [
+    { "num": 1, "answer": "③", "work": "짧은 풀이 요약(1줄 이내)" }
+  ]
+}`;
+
+  let rawText = '';
+  if (openrouterKey) {
+    rawText = await callOpenRouterGeminiVision(openrouterKey, prompt, pageBase64, 'image/jpeg');
+  } else if (geminiKey) {
+    rawText = await callGeminiAPI(geminiKey, prompt, pageBase64, 'image/jpeg');
+  } else {
+    throw new Error('사진 판독을 위해 OpenRouter 또는 Gemini API 키가 필요합니다. 관리자 설정에서 API 키를 등록해주세요.');
+  }
+
+  const cleaned = String(rawText || '').replace(/```json/gi, '').replace(/```/g, '').trim();
+  const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(jsonMatch[0]);
+    const list = Array.isArray(parsed.answers) ? parsed.answers : [];
+    return list
+      .map(item => ({
+        num: parseInt(String(item.num || '').replace(/[^0-9]/g, ''), 10),
+        answer: String(item.answer ?? '').trim(),
+        work: String(item.work ?? '').trim()
+      }))
+      .filter(item => !Number.isNaN(item.num) && item.answer !== '');
+  } catch (e) {
+    console.warn('Workbook page JSON parse failed:', e, cleaned);
+    return [];
+  }
+};
+
+/**
+ * 문제집 페이지 사진 여러 장을 Vision OCR로 읽고,
+ * 각 문항을 OpenRouter Decisions API (liquid/d1.2-ultra)로 정답표와 비교 채점
+ */
+export const gradeWorkbookPagesWithD12Ultra = async (
+  aiConfig,
+  pageImages,
+  problemMetaList,
+  onProgress = () => {}
+) => {
+  const openrouterKey = (aiConfig?.openrouterApiKey && aiConfig.openrouterApiKey.trim()) || DEFAULT_OPENROUTER_KEY || '';
+  if (!openrouterKey) {
+    throw new Error('d1.2-ultra 채점을 위해 OpenRouter API 키가 필요합니다. 관리자 설정에서 OpenRouter API 키를 입력해주세요.');
+  }
+
+  const expectedNums = problemMetaList.map(p => p.problemNumber);
+  const metaByNum = new Map(problemMetaList.map(p => [parseInt(p.problemNumber, 10), p]));
+
+  // 1단계: 각 페이지 사진에서 문제 번호별 학생 답안 추출
+  const extractedMap = new Map(); // num -> { num, answer, work, pageIndex, pageImage }
+  for (let i = 0; i < pageImages.length; i++) {
+    onProgress({
+      stage: 'ocr',
+      current: i + 1,
+      total: pageImages.length,
+      message: `${i + 1}/${pageImages.length}쪽 문제집 사진에서 풀이·답안 읽는 중...`
+    });
+    const found = await extractWorkbookPageAnswers(aiConfig, pageImages[i], expectedNums);
+    found.forEach(item => {
+      if (metaByNum.has(item.num) && !extractedMap.has(item.num)) {
+        extractedMap.set(item.num, { ...item, pageIndex: i, pageImage: pageImages[i] });
+      }
+    });
+  }
+
+  const extractedList = Array.from(extractedMap.values()).sort((a, b) => a.num - b.num);
+  if (extractedList.length === 0) {
+    return { results: [], extractedCount: 0 };
+  }
+
+  // 2단계: liquid/d1.2-ultra로 정답표 대비 채점
+  const results = [];
+  for (let i = 0; i < extractedList.length; i++) {
+    const item = extractedList[i];
+    const meta = metaByNum.get(item.num);
+    onProgress({
+      stage: 'grade',
+      current: i + 1,
+      total: extractedList.length,
+      message: `liquid/d1.2-ultra 채점 중 (${i + 1}/${extractedList.length}문항 · ${item.num}번)...`
+    });
+
+    const correctAns = meta?.correctAnswer !== undefined && meta?.correctAnswer !== null
+      ? String(meta.correctAnswer).trim()
+      : '';
+
+    if (!correctAns) {
+      results.push({
+        groupId: meta.groupId,
+        problemNumber: item.num,
+        studentAnswer: item.answer,
+        correctAnswer: '',
+        work: item.work,
+        pageIndex: item.pageIndex,
+        pageImage: item.pageImage,
+        status: 'indeterminate',
+        model: 'liquid/d1.2-ultra',
+        aiFeedback: `📸 [문제집 사진 제출] 인식된 답안: [${item.answer}]${item.work ? `\n풀이 요약: ${item.work}` : ''}\n⚠️ 정답표가 등록되지 않아 자동 채점 보류 (선생님 확인 필요)`
+      });
+      continue;
+    }
+
+    try {
+      const dec = await callTypeSafeJevDecisions(
+        openrouterKey,
+        correctAns,
+        item.answer,
+        'liquid/d1.2-ultra'
+      );
+      const isCorrect = Boolean(dec.isEquivalent);
+      results.push({
+        groupId: meta.groupId,
+        problemNumber: item.num,
+        studentAnswer: item.answer,
+        correctAnswer: correctAns,
+        work: item.work,
+        pageIndex: item.pageIndex,
+        pageImage: item.pageImage,
+        status: isCorrect ? 'correct' : 'incorrect',
+        score: dec.score,
+        confidence: dec.confidence,
+        model: dec.model || 'liquid/d1.2-ultra',
+        aiFeedback: `${isCorrect ? '⭕ [정답 - liquid/d1.2-ultra]' : '❌ [오답 - liquid/d1.2-ultra]'}\n• 사진 인식 답안: ${item.answer}\n• 공식 정답: ${correctAns}${item.work ? `\n• 풀이 메모: ${item.work}` : ''}`
+      });
+    } catch (err) {
+      console.warn(`d1.2-ultra grading failed for #${item.num}, falling back to local normalization:`, err);
+      const normStud = normalizeKoreanMath(normalizeChoiceNumber(item.answer));
+      const normCorr = normalizeKoreanMath(normalizeChoiceNumber(correctAns));
+      const isMatch = normStud !== '' && normStud === normCorr;
+      results.push({
+        groupId: meta.groupId,
+        problemNumber: item.num,
+        studentAnswer: item.answer,
+        correctAnswer: correctAns,
+        work: item.work,
+        pageIndex: item.pageIndex,
+        pageImage: item.pageImage,
+        status: isMatch ? 'correct' : 'incorrect',
+        model: 'liquid/d1.2-ultra (폴백)',
+        aiFeedback: `${isMatch ? '⭕ [정답]' : '❌ [오답]'}\n• 사진 인식 답안: ${item.answer}\n• 공식 정답: ${correctAns}${item.work ? `\n• 풀이 메모: ${item.work}` : ''}`
+      });
+    }
+  }
+
+  return { results, extractedCount: extractedList.length };
+};

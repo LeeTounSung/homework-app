@@ -1038,16 +1038,29 @@ export const HomeworkProvider = ({ children }) => {
     })));
   };
 
-  const applySingleProblemEvaluation = (submittedProblems, groupId, problemNumber, gradeResult, aiFeedback = null, dateStr = '') => {
+  const applySingleProblemEvaluation = (submittedProblems, groupId, problemNumber, gradeResult, aiFeedback = null, dateStr = '', extraFields = null) => {
     const targetNum = parseInt(problemNumber);
-    const existingIndex = (submittedProblems || []).findIndex(
+    const list = Array.isArray(submittedProblems) ? submittedProblems : [];
+    const existingIndex = list.findIndex(
       p => (p.groupId === groupId || !groupId || !p.groupId) && parseInt(p.problemNumber) === targetNum
     );
-    if (existingIndex < 0) return submittedProblems;
+    if (existingIndex < 0 && !extraFields?.upsert) return list;
 
-    const newSubmitted = [...submittedProblems];
-    const currentItem = newSubmitted[existingIndex];
-    const currentAttempts = currentItem.attempts || 1;
+    const newSubmitted = [...list];
+    const currentItem = existingIndex >= 0
+      ? newSubmitted[existingIndex]
+      : {
+          groupId,
+          problemNumber: targetNum,
+          imageUrl: null,
+          studentAnswer: extraFields?.studentAnswer || '',
+          submittedAt: dateStr,
+          status: 'submitted',
+          attempts: 0,
+          wrongCount: 0,
+          history: []
+        };
+    const currentAttempts = currentItem.attempts || (existingIndex >= 0 ? 1 : 0);
     const currentWrongCount = currentItem.wrongCount || (currentItem.status === 'incorrect' ? 1 : 0);
 
     let statusToSet = 'incorrect';
@@ -1066,19 +1079,28 @@ export const HomeworkProvider = ({ children }) => {
     }
 
     const newAttempts = currentAttempts + 1;
+    const mergedStudentAnswer = (extraFields && extraFields.studentAnswer !== undefined && extraFields.studentAnswer !== '')
+      ? extraFields.studentAnswer
+      : currentItem.studentAnswer;
+    const mergedImageUrl = (extraFields && isValidImageUrl(extraFields.imageUrl))
+      ? extraFields.imageUrl
+      : (isValidImageUrl(currentItem.imageUrl) ? currentItem.imageUrl : null);
+
     const existingHistory = Array.isArray(currentItem.history) ? currentItem.history : [];
     const newHistoryEntry = {
       attempt: newAttempts,
       date: dateStr,
       status: statusToSet,
       wrongCount: newWrongCount,
-      imageUrl: isValidImageUrl(currentItem.imageUrl) ? currentItem.imageUrl : null,
-      studentAnswer: currentItem.studentAnswer,
+      imageUrl: mergedImageUrl,
+      studentAnswer: mergedStudentAnswer,
       aiFeedback: aiFeedback !== null ? aiFeedback : currentItem.aiFeedback
     };
 
-    newSubmitted[existingIndex] = {
+    const updatedItem = {
       ...currentItem,
+      studentAnswer: mergedStudentAnswer,
+      imageUrl: mergedImageUrl,
       status: statusToSet,
       aiGrade: statusToSet === 'correct' ? '⭕ 정답' : (statusToSet === 'indeterminate' ? '🔺 확인' : '❌ 오답'),
       attempts: newAttempts,
@@ -1087,6 +1109,12 @@ export const HomeworkProvider = ({ children }) => {
       history: [...existingHistory, newHistoryEntry],
       hasBeenIncorrect: currentItem.hasBeenIncorrect || statusToSet === 'incorrect' || newWrongCount > 0
     };
+
+    if (existingIndex >= 0) {
+      newSubmitted[existingIndex] = updatedItem;
+    } else {
+      newSubmitted.push(updatedItem);
+    }
     return newSubmitted;
   };
 
@@ -1108,8 +1136,8 @@ export const HomeworkProvider = ({ children }) => {
     })));
   };
 
-  const evaluateProblemsBatch = async (id, evaluations) => {
-    if (!Array.isArray(evaluations) || evaluations.length === 0) return true;
+  const evaluateProblemsBatch = async (id, evaluations, extraHwUpdates = null) => {
+    if ((!Array.isArray(evaluations) || evaluations.length === 0) && !extraHwUpdates) return true;
     const now = new Date();
     const dateStr = `${now.getMonth() + 1}/${now.getDate()} ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
 
@@ -1118,17 +1146,23 @@ export const HomeworkProvider = ({ children }) => {
       homeworks: section.homeworks.map(hw => {
         if (hw.id === parseInt(id)) {
           let updatedSubmitted = [...(hw.submittedProblems || [])];
-          evaluations.forEach(ev => {
+          (evaluations || []).forEach(ev => {
             updatedSubmitted = applySingleProblemEvaluation(
               updatedSubmitted,
               ev.groupId,
               ev.problemNumber,
               ev.gradeResult,
               ev.aiFeedback !== undefined ? ev.aiFeedback : null,
-              dateStr
+              dateStr,
+              ev.upsert ? { upsert: true, studentAnswer: ev.studentAnswer, imageUrl: ev.imageUrl } : null
             );
           });
-          return { ...hw, submittedProblems: updatedSubmitted };
+          const mergedHw = { ...hw, submittedProblems: updatedSubmitted };
+          if (extraHwUpdates && Array.isArray(extraHwUpdates.workbookPagePhotos)) {
+            const prevPhotos = Array.isArray(hw.workbookPagePhotos) ? hw.workbookPagePhotos : [];
+            mergedHw.workbookPagePhotos = [...extraHwUpdates.workbookPagePhotos, ...prevPhotos].slice(0, 12);
+          }
+          return mergedHw;
         }
         return hw;
       })
