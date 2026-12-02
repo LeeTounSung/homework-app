@@ -14,7 +14,7 @@ const SUBJECT_TABS = [
 ];
 
 const LOCAL_STORAGE_KEY = 'homework_app_math_videos_v1';
-const CLOUD_SYNC_URL = 'https://script.google.com/macros/s/AKfycbzSuv0sy4Pvu5OUFntV-x1HCmrceq3qi82O-5asrh6JSERrWi2hGtpAvhfxN1UOsHgg/exec';
+const CLOUD_SYNC_URL = 'https://script.google.com/macros/s/AKfycbxJ_5WMd_j57_Zzpg5KJILVB_L5Hgh-oBryYtkXvAsuzDe3LnWQ4LA3pYEbuoB6wNU/exec';
 
 /**
  * 유튜브 / 구글 드라이브 / 비메오 / 일반 URL을 iframe 임베드 정보로 변환

@@ -179,7 +179,7 @@ export default function HomePage() {
         // 구글 시트 클라우드(type=school)에서도 실시간 추가분 병합
         let cloudList = [];
         try {
-          const cloudRes = await fetch('https://script.google.com/macros/s/AKfycbzSuv0sy4Pvu5OUFntV-x1HCmrceq3qi82O-5asrh6JSERrWi2hGtpAvhfxN1UOsHgg/exec?type=school');
+          const cloudRes = await fetch('https://script.google.com/macros/s/AKfycbxJ_5WMd_j57_Zzpg5KJILVB_L5Hgh-oBryYtkXvAsuzDe3LnWQ4LA3pYEbuoB6wNU/exec?type=school');
           if (cloudRes.ok) {
             const cloudJson = await cloudRes.json();
             if (cloudJson && cloudJson.ok && Array.isArray(cloudJson.items)) {
