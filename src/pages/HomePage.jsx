@@ -2537,8 +2537,8 @@ export default function HomePage() {
           // --- ⏰ 스터디 타이머 탭 (모바일 · PC 공용) ---
           <StudyTimer studentName={currentUser} />
         ) : activeTab === 'mathLearning' && isDesktopMode ? (
-          // --- 🎬 PC 전용 수학학습 (유튜브 등 영상 강의실) ---
-          <MathLearning />
+          // --- 🎬 PC 전용 수학학습 (유튜브 등 영상 강의실 · 본인 + 운영자 전용) ---
+          <MathLearning studentName={currentUser} isAdmin={isAdmin} />
         ) : activeTab === 'mathArchive' && isDesktopMode ? (
           // --- 📁 PC 전용 공통 수학자료 탭 (과목 -> 단원 2단 탭 + 1줄 게시판 리스트) ---
           (() => {
