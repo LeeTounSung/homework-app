@@ -198,6 +198,8 @@ export default function HomePage() {
   }, []);
 
   const [schoolCategoryFilter, setSchoolCategoryFilter] = useState('전체'); // '전체' | '📄 프린트/유인물' | '📚 부교재' | '✏️ 수행평가' | '📝 기출/예상'
+  const [schoolSubjectFilter, setSchoolSubjectFilter] = useState('전체');
+  const [schoolSearch, setSchoolSearch] = useState('');
   const [mathArchiveItems, setMathArchiveItems] = useState([]);
   const [mathArchiveSearch, setMathArchiveSearch] = useState('');
   const [mathArchiveSubjectFilter, setMathArchiveSubjectFilter] = useState('전체');
@@ -2285,253 +2287,289 @@ export default function HomePage() {
               </button>
             </div>
 
-            {/* Category Filter Pills */}
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', flexWrap: 'wrap' }}>
-              {['전체', '📄 프린트/유인물', '📚 부교재', '✏️ 수행평가', '📝 기출/예상'].map(cat => {
-                const isSelected = schoolCategoryFilter === cat;
+            {/* Search + Category & Subject Tabs (수학자료와 동일한 2단 구조) */}
+            {(() => {
+              const schoolSubjects = ['전체', ...Array.from(new Set(
+                filteredSchoolMaterials.map(m => (m.subject || '').trim()).filter(Boolean)
+              ))];
+              const q = schoolSearch.trim().toLowerCase();
+              const visibleSchoolRows = filteredSchoolMaterials.filter(item => {
+                if (schoolSubjectFilter !== '전체' && (item.subject || '').trim() !== schoolSubjectFilter) return false;
+                if (!q) return true;
                 return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setSchoolCategoryFilter(cat)}
-                    style={{
-                      padding: '7px 14px',
-                      borderRadius: '20px',
-                      border: isSelected ? '1.5px solid #FFD700' : '1px solid #334155',
-                      backgroundColor: isSelected ? '#2E2814' : '#1E293B',
-                      color: isSelected ? '#FFD700' : '#94A3B8',
-                      fontWeight: 'bold',
-                      fontSize: '12.5px',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s',
-                      whiteSpace: 'nowrap'
-                    }}
-                  >
-                    {cat}
-                  </button>
+                  (item.title || '').toLowerCase().includes(q) ||
+                  (item.subject || '').toLowerCase().includes(q) ||
+                  (item.category || '').toLowerCase().includes(q) ||
+                  (item.studentName || '').toLowerCase().includes(q) ||
+                  (item.memo || '').toLowerCase().includes(q)
                 );
-              })}
-            </div>
+              });
 
-            {/* School Materials List */}
-            {filteredSchoolMaterials.length === 0 ? (
-              <div style={{
-                textAlign: 'center',
-                padding: '50px 20px',
-                backgroundColor: '#1E2028',
-                borderRadius: '16px',
-                border: '1.5px dashed #374151',
-                marginTop: '10px'
-              }}>
-                <div style={{ fontSize: '38px', marginBottom: '12px' }}>🏫</div>
-                <h3 style={{ color: '#E5E7EB', fontSize: '16px', margin: '0 0 6px 0' }}>
-                  {schoolCategoryFilter === '전체' ? '등록된 학교 자료가 없습니다' : `'${schoolCategoryFilter}' 분류에 등록된 자료가 없습니다`}
-                </h3>
-                <p style={{ color: '#9CA3AF', fontSize: '13px', margin: '0 0 20px 0' }}>
-                  학교 수학 선생님이 나눠주신 프린트나 수행평가 유인물을 사진 찍어 올려보세요!
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setIsSchoolModalOpen(true)}
-                  style={{
-                    padding: '8px 18px',
-                    borderRadius: '10px',
-                    backgroundColor: '#D97706',
-                    color: '#fff',
-                    border: 'none',
-                    fontWeight: 'bold',
-                    fontSize: '13px',
-                    cursor: 'pointer'
-                  }}
-                >
-                  ➕ 지금 첫 학교 자료 올리기
-                </button>
-              </div>
-            ) : (
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-                gap: '16px',
-                marginBottom: '40px'
-              }}>
-                {filteredSchoolMaterials.map(item => (
-                  <div
-                    key={item.id}
-                    onClick={() => setSelectedSchoolMaterial(item)}
-                    style={{
-                      backgroundColor: '#1E222D',
-                      border: '1.5px solid #2D3345',
-                      borderRadius: '14px',
-                      padding: '14px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      transition: 'transform 0.15s, border-color 0.15s',
-                      boxShadow: '0 4px 12px rgba(0,0,0,0.3)'
-                    }}
-                  >
-                    {/* Image / PDF Preview Thumbnail */}
-                    {item.imageUrl ? (
-                      <div style={{
-                        width: '100%',
-                        height: '140px',
-                        borderRadius: '10px',
-                        overflow: 'hidden',
-                        backgroundColor: '#111319',
-                        marginBottom: '12px',
-                        position: 'relative'
-                      }}>
-                        <img
-                          src={item.imageUrl}
-                          alt={item.title}
-                          style={{ width: '100%', height: '140px', objectFit: 'cover' }}
-                        />
-                        <span style={{
-                          position: 'absolute', bottom: '6px', right: '6px',
-                          backgroundColor: 'rgba(0,0,0,0.75)', color: '#FFD700',
-                          padding: '2px 6px', borderRadius: '4px', fontSize: '10.5px'
-                        }}>
-                          🔍 터치하여 확대
-                        </span>
-                      </div>
-                    ) : item.pdfUrl ? (
-                      <div style={{
-                        width: '100%',
-                        height: '140px',
-                        borderRadius: '10px',
-                        background: 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)',
-                        border: '1.5px solid #EF4444',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        marginBottom: '12px',
-                        position: 'relative',
-                        padding: '12px',
-                        textAlign: 'center'
-                      }}>
-                        <div style={{ fontSize: '34px', marginBottom: '4px' }}>📑</div>
-                        <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#F87171' }}>
-                          PDF 실전 시험지
-                        </div>
-                        <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '3px' }}>
-                          터치하여 시험지 열람 · 인쇄
-                        </div>
-                        <span style={{
-                          position: 'absolute', top: '8px', right: '8px',
-                          backgroundColor: '#EF4444', color: '#FFFFFF',
-                          padding: '2px 7px', borderRadius: '4px', fontSize: '10px', fontWeight: 'bold'
-                        }}>
-                          PDF 문서
-                        </span>
-                      </div>
-                    ) : (
-                      <div style={{
-                        width: '100%',
-                        height: '100px',
-                        borderRadius: '10px',
-                        backgroundColor: '#171923',
-                        border: '1px dashed #3A3F55',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: '#6B7280',
-                        fontSize: '12px',
-                        marginBottom: '12px'
-                      }}>
-                        📄 메모 중심 자료
-                      </div>
-                    )}
-
-                    {/* Badges */}
-                    <div style={{ display: 'flex', gap: '6px', marginBottom: '8px', flexWrap: 'wrap' }}>
-                      <span style={{
-                        fontSize: '11px', fontWeight: 'bold', padding: '2px 7px', borderRadius: '4px',
-                        backgroundColor: '#1E3A5F', color: '#60A5FA'
-                      }}>
-                        {item.subject}
-                      </span>
-                      <span style={{
-                        fontSize: '11px', fontWeight: 'bold', padding: '2px 7px', borderRadius: '4px',
-                        backgroundColor: '#372813', color: '#FBBF24'
-                      }}>
-                        {item.category}
-                      </span>
+              return (
+                <>
+                  {/* 1단: 과목 탭 + 검색창 */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      {schoolSubjects.map(subj => {
+                        const active = schoolSubjectFilter === subj;
+                        return (
+                          <button
+                            key={subj}
+                            type="button"
+                            onClick={() => setSchoolSubjectFilter(subj)}
+                            style={{
+                              padding: '6px 12px',
+                              borderRadius: '8px',
+                              border: active ? '1.5px solid #3B82F6' : '1px solid #2D3548',
+                              backgroundColor: active ? '#1D4ED8' : '#181E2C',
+                              color: active ? '#FFFFFF' : '#94A3B8',
+                              fontWeight: active ? '700' : '600',
+                              fontSize: '12.5px',
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {subj}
+                          </button>
+                        );
+                      })}
                     </div>
+                    <input
+                      type="text"
+                      value={schoolSearch}
+                      onChange={e => setSchoolSearch(e.target.value)}
+                      placeholder="🔍 자료명, 과목, 학생명 검색..."
+                      style={{
+                        padding: '7px 12px',
+                        borderRadius: '8px',
+                        border: '1px solid #334155',
+                        backgroundColor: '#0F172A',
+                        color: '#F8FAFC',
+                        fontSize: '12.5px',
+                        minWidth: '200px',
+                        outline: 'none'
+                      }}
+                    />
+                  </div>
 
-                    {/* Title */}
-                    <h3 style={{
-                      color: '#F3F4F6', fontSize: '14.5px', fontWeight: 'bold',
-                      margin: '0 0 8px 0', lineHeight: 1.35
-                    }}>
-                      {item.title}
-                    </h3>
+                  {/* 2단: 구분 필터 */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '14px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '12px', color: '#64748B', marginRight: '2px' }}>구분:</span>
+                    {['전체', '📄 프린트/유인물', '📚 부교재', '✏️ 수행평가', '📝 기출/예상'].map(cat => {
+                      const isSelected = schoolCategoryFilter === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setSchoolCategoryFilter(cat)}
+                          style={{
+                            padding: '5px 11px',
+                            borderRadius: '8px',
+                            border: isSelected ? '1.5px solid #FFD700' : '1px solid #2D3548',
+                            backgroundColor: isSelected ? '#2E2814' : '#151B28',
+                            color: isSelected ? '#FFD700' : '#94A3B8',
+                            fontWeight: 'bold',
+                            fontSize: '12px',
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          {cat}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                    {/* Memo preview */}
-                    {item.memo && (
-                      <p style={{
-                        color: '#9CA3AF', fontSize: '12px', margin: '0 0 10px 0',
-                        overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box',
-                        WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', lineHeight: 1.4
-                      }}>
-                        💡 {item.memo}
-                      </p>
-                    )}
-
-                    {/* Footer */}
+                  {/* School Materials 1-line Board List (수학자료 동일 구조) */}
+                  {visibleSchoolRows.length === 0 ? (
                     <div style={{
-                      marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid #2D3345',
-                      display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: '#6B7280', gap: '6px'
+                      textAlign: 'center',
+                      padding: '44px 20px',
+                      backgroundColor: '#151B28',
+                      borderRadius: '14px',
+                      border: '1.5px dashed #334155',
+                      marginTop: '8px'
                     }}>
-                      <span>👤 {item.studentName}</span>
-                      {item.pdfUrl ? (() => {
+                      <div style={{ fontSize: '34px', marginBottom: '10px' }}>🏫</div>
+                      <h3 style={{ color: '#E5E7EB', fontSize: '15px', margin: '0 0 6px 0' }}>
+                        조건에 맞는 학교 자료가 없습니다
+                      </h3>
+                      <p style={{ color: '#9CA3AF', fontSize: '12.5px', margin: '0 0 16px 0' }}>
+                        학교 수학 선생님이 나눠주신 프린트나 수행평가 유인물을 등록해 보세요!
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setIsSchoolModalOpen(true)}
+                        style={{
+                          padding: '8px 18px',
+                          borderRadius: '10px',
+                          backgroundColor: '#D97706',
+                          color: '#fff',
+                          border: 'none',
+                          fontWeight: 'bold',
+                          fontSize: '13px',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        ➕ 학교 자료 올리기
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{
+                      borderRadius: '12px',
+                      border: '1px solid #263047',
+                      backgroundColor: '#141927',
+                      overflow: 'hidden',
+                      marginBottom: '36px'
+                    }}>
+                      {/* 테이블 헤더 */}
+                      <div style={{
+                        display: 'grid',
+                        gridTemplateColumns: isDesktopMode ? '130px 1fr 125px 150px' : '85px 1fr 96px',
+                        gap: '10px',
+                        padding: '10px 14px',
+                        backgroundColor: '#1B2234',
+                        borderBottom: '1px solid #263047',
+                        fontSize: '12px',
+                        fontWeight: '700',
+                        color: '#94A3B8'
+                      }}>
+                        <span>과목 · 학생</span>
+                        <span>자료명 (총 {visibleSchoolRows.length}건)</span>
+                        {isDesktopMode && <span style={{ textAlign: 'center' }}>구분</span>}
+                        <span style={{ textAlign: 'right' }}>열람 / 다운로드</span>
+                      </div>
+
+                      {/* 1줄 리스트 행 */}
+                      {visibleSchoolRows.map((item, idx) => {
                         const rawPdf = (item.pdfUrl || '').trim();
                         const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '') + '/';
-                        const pdfHref = (rawPdf.startsWith('http://') || rawPdf.startsWith('https://')) ? rawPdf : `${base}${rawPdf.replace(/^\/+/, '')}`;
+                        const pdfHref = rawPdf
+                          ? ((rawPdf.startsWith('http://') || rawPdf.startsWith('https://')) ? rawPdf : `${base}${rawPdf.replace(/^\/+/, '')}`)
+                          : '';
                         return (
-                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
-                            <a
-                              href={pdfHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              style={{
-                                padding: '4px 9px',
-                                borderRadius: '6px',
-                                backgroundColor: '#1E293B',
-                                border: '1px solid #3B82F6',
-                                color: '#93C5FD',
-                                fontWeight: 'bold',
-                                fontSize: '11px',
-                                textDecoration: 'none'
-                              }}
-                            >
-                              📄 보기
-                            </a>
-                            <a
-                              href={pdfHref}
-                              download={item.downloadName || true}
-                              style={{
-                                padding: '4px 9px',
-                                borderRadius: '6px',
-                                backgroundColor: '#2563EB',
-                                color: '#FFFFFF',
-                                fontWeight: 'bold',
-                                fontSize: '11px',
-                                textDecoration: 'none'
-                              }}
-                            >
-                              📥 다운로드
-                            </a>
+                          <div
+                            key={item.id || idx}
+                            onClick={() => setSelectedSchoolMaterial(item)}
+                            style={{
+                              display: 'grid',
+                              gridTemplateColumns: isDesktopMode ? '130px 1fr 125px 150px' : '85px 1fr 96px',
+                              gap: '10px',
+                              alignItems: 'center',
+                              padding: '12px 14px',
+                              borderBottom: idx < visibleSchoolRows.length - 1 ? '1px solid #1E2638' : 'none',
+                              cursor: 'pointer',
+                              transition: 'background-color 0.15s'
+                            }}
+                          >
+                            {/* 과목 · 학생 */}
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: '12.5px', fontWeight: '700', color: '#60A5FA', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {item.subject || '수학'}
+                              </div>
+                              <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                👤 {item.studentName || '공통'}
+                              </div>
+                            </div>
+
+                            {/* 자료명 */}
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: '13.5px', fontWeight: '700', color: '#F1F5F9', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {item.title}
+                              </div>
+                              {item.memo && (
+                                <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {item.memo}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* 구분 (PC) */}
+                            {isDesktopMode && (
+                              <div style={{ textAlign: 'center' }}>
+                                <span style={{
+                                  display: 'inline-block',
+                                  fontSize: '11px',
+                                  fontWeight: '700',
+                                  padding: '3px 9px',
+                                  borderRadius: '999px',
+                                  backgroundColor: 'rgba(245,158,11,0.14)',
+                                  color: '#FBBF24',
+                                  border: '1px solid rgba(245,158,11,0.35)',
+                                  whiteSpace: 'nowrap'
+                                }}>
+                                  {(item.category || '자료').replace(/^[^\w가-힣]+\s*/, '')}
+                                </span>
+                              </div>
+                            )}
+
+                            {/* 열람 / 다운로드 */}
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
+                              {pdfHref ? (
+                                <>
+                                  <a
+                                    href={pdfHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style={{
+                                      padding: '5px 10px',
+                                      borderRadius: '6px',
+                                      backgroundColor: '#1E293B',
+                                      border: '1px solid #3B82F6',
+                                      color: '#93C5FD',
+                                      fontWeight: '700',
+                                      fontSize: '11.5px',
+                                      textDecoration: 'none',
+                                      whiteSpace: 'nowrap'
+                                    }}
+                                  >
+                                    📄 보기
+                                  </a>
+                                  <a
+                                    href={pdfHref}
+                                    download={item.downloadName || true}
+                                    style={{
+                                      padding: '5px 10px',
+                                      borderRadius: '6px',
+                                      backgroundColor: '#2563EB',
+                                      color: '#FFFFFF',
+                                      fontWeight: '700',
+                                      fontSize: '11.5px',
+                                      textDecoration: 'none',
+                                      whiteSpace: 'nowrap'
+                                    }}
+                                  >
+                                    📥 다운
+                                  </a>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedSchoolMaterial(item)}
+                                  style={{
+                                    padding: '5px 10px',
+                                    borderRadius: '6px',
+                                    backgroundColor: '#1E293B',
+                                    border: '1px solid #475569',
+                                    color: '#E2E8F0',
+                                    fontWeight: '700',
+                                    fontSize: '11.5px',
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap'
+                                  }}
+                                >
+                                  🔍 보기
+                                </button>
+                              )}
+                            </div>
                           </div>
                         );
-                      })() : (
-                        <span>{item.createdAt}</span>
-                      )}
+                      })}
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
+                  )}
+                </>
+              );
+            })()}
           </div>
         ) : activeTab === 'timer' ? (
           // --- ⏰ 스터디 타이머 탭 (모바일 · PC 공용) ---
