@@ -288,9 +288,10 @@ export default function MathLearning({ studentName, isAdmin = false }) {
 
   const handleDeleteLocal = (id, e) => {
     e.stopPropagation();
-    if (!window.confirm('이 영상을 목록에서 삭제할까요?')) return;
+    if (!window.confirm('이 영상을 목록에서 영구 삭제할까요? (구글 시트에서도 삭제됩니다)')) return;
     const nextLocal = localVideos.filter(v => String(v.id) !== String(id));
     setLocalVideos(nextLocal);
+    setPublicVideos(prev => prev.filter(v => String(v.id) !== String(id)));
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(nextLocal));
     } catch {}
@@ -759,7 +760,7 @@ export default function MathLearning({ studentName, isAdmin = false }) {
                     {parsed && (
                       <span style={{ fontSize: '11px', color: '#64748B' }}>{parsed.provider}</span>
                     )}
-                    {v.isLocal && (
+                    {(isAdmin || v.isLocal || (userKey && (v.student || '').trim() === userKey)) && (
                       <button
                         type="button"
                         onClick={(e) => handleDeleteLocal(v.id, e)}

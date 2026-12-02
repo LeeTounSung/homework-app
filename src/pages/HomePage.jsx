@@ -326,6 +326,22 @@ export default function HomePage() {
 
       const updated = [newMaterial, ...schoolMaterials];
       saveSchoolMaterialsList(updated);
+      fetch('https://script.google.com/macros/s/AKfycbxJ_5WMd_j57_Zzpg5KJILVB_L5Hgh-oBryYtkXvAsuzDe3LnWQ4LA3pYEbuoB6wNU/exec', {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          type: 'school',
+          action: 'add',
+          id: newMaterial.id,
+          studentName: newMaterial.studentName,
+          title: newMaterial.title,
+          subject: newMaterial.subject,
+          category: newMaterial.category,
+          pdfUrl: newMaterial.pdfUrl || '',
+          memo: newMaterial.memo,
+          createdAt: newMaterial.createdAt
+        })
+      }).catch(() => {});
       setIsSchoolModalOpen(false);
       setSchoolTitle('');
       setSchoolImage(null);
@@ -347,8 +363,13 @@ export default function HomePage() {
           localStorage.setItem('homework_app_deleted_school_ids_v1', JSON.stringify([...delArr, id]));
         }
       } catch (e) {}
-      const updated = schoolMaterials.filter(m => m.id !== id);
+      const updated = schoolMaterials.filter(m => String(m.id) !== String(id));
       saveSchoolMaterialsList(updated);
+      fetch('https://script.google.com/macros/s/AKfycbxJ_5WMd_j57_Zzpg5KJILVB_L5Hgh-oBryYtkXvAsuzDe3LnWQ4LA3pYEbuoB6wNU/exec', {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ type: 'school', action: 'delete', id })
+      }).catch(() => {});
       if (selectedSchoolMaterial?.id === id) {
         setSelectedSchoolMaterial(null);
       }
