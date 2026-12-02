@@ -318,11 +318,11 @@ export default function MathLearning({ studentName, isAdmin = false }) {
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: '18px', fontWeight: '800', color: '#F8FAFC', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <h2 style={{ margin: 0, fontSize: '18px', fontWeight: '800', color: '#F8FAFC', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <span>🎬</span>
               <span>수학학습 영상 강의실</span>
               <span style={{ fontSize: '11.5px', fontWeight: '700', padding: '2px 8px', borderRadius: '999px', backgroundColor: 'rgba(59,130,246,0.2)', color: '#93C5FD', border: '1px solid rgba(59,130,246,0.35)' }}>
-                PC 전용
+                모바일 · PC
               </span>
               <span style={{ fontSize: '11.5px', fontWeight: '700', padding: '2px 8px', borderRadius: '999px', backgroundColor: 'rgba(245,158,11,0.16)', color: '#FBBF24', border: '1px solid rgba(245,158,11,0.35)' }}>
                 🔒 {isAdmin ? '운영자 전체 관리' : `공통 + ${userKey || '본인'} 맞춤`}
@@ -351,14 +351,15 @@ export default function MathLearning({ studentName, isAdmin = false }) {
         </div>
 
         {/* URL 바로 재생 입력창 */}
-        <form onSubmit={handleQuickPlay} style={{ display: 'flex', gap: '8px' }}>
+        <form onSubmit={handleQuickPlay} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <input
             type="text"
             value={quickUrl}
             onChange={e => setQuickUrl(e.target.value)}
             placeholder="유튜브 URL을 붙여넣고 '바로 재생'을 누르세요 (예: https://youtu.be/...)"
             style={{
-              flex: 1,
+              flex: '1 1 200px',
+              minWidth: 0,
               padding: '10px 14px',
               borderRadius: '10px',
               border: '1px solid #334155',

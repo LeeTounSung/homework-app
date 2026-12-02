@@ -245,11 +245,6 @@ export default function HomePage() {
     fetchMathArchive();
   }, []);
 
-  useEffect(() => {
-    if (!isDesktopMode && (activeTab === 'mathArchive' || activeTab === 'mathLearning')) {
-      setActiveTab('homework');
-    }
-  }, [isDesktopMode, activeTab]);
   const [isSchoolModalOpen, setIsSchoolModalOpen] = useState(false);
   const [schoolTitle, setSchoolTitle] = useState('');
   const [schoolSubject, setSchoolSubject] = useState('공통수학1');
@@ -923,8 +918,14 @@ export default function HomePage() {
     { id: 'mathArchive', label: '수학자료', fullLabel: '수학자료', icon: '📁' },
     { id: 'mathLearning', label: '수학학습', fullLabel: '수학학습', icon: '🎬' }
   ];
-  const allNavTabs = isDesktopMode ? [...navTabs, ...desktopOnlyTabs] : navTabs;
+  const allNavTabs = [...navTabs, ...desktopOnlyTabs];
   const currentTabMeta = allNavTabs.find(t => t.id === activeTab) || navTabs[0];
+  const isLearningGroupTab = activeTab === 'incorrect' || activeTab === 'mathArchive' || activeTab === 'mathLearning';
+  const mobileLearningSubTabs = [
+    { id: 'mathLearning', label: '수학영상', icon: '🎬' },
+    { id: 'mathArchive', label: '수학 자료', icon: '📁' },
+    { id: 'incorrect', label: '문제 보관함', icon: '📚' }
+  ];
 
   const handleAuthButtonClick = () => {
     if (currentUser) {
@@ -1126,7 +1127,7 @@ export default function HomePage() {
 
             <div className="header-tabs" style={{ display: 'flex', flex: 1, minWidth: 0, justifyContent: 'space-around', alignItems: 'center', maxWidth: '420px', margin: '0 auto', gap: '2px' }}>
               {navTabs.map(tab => {
-                const isActive = activeTab === tab.id;
+                const isActive = tab.id === 'incorrect' ? isLearningGroupTab : activeTab === tab.id;
                 return (
                   <h1 
                     key={tab.id}
@@ -1178,6 +1179,53 @@ export default function HomePage() {
 
       {/* Main Content */}
       <main className={isDesktopMode ? 'desktop-content-body' : 'content-list'}>
+        {currentUser && !isDesktopMode && isLearningGroupTab && (
+          <nav
+            aria-label="학습 하위 메뉴"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+              gap: '6px',
+              padding: '6px',
+              marginBottom: '16px',
+              backgroundColor: '#141927',
+              border: '1px solid #263047',
+              borderRadius: '12px'
+            }}
+          >
+            {mobileLearningSubTabs.map(subTab => {
+              const isSubActive = activeTab === subTab.id;
+              return (
+                <button
+                  key={subTab.id}
+                  type="button"
+                  onClick={() => setActiveTab(subTab.id)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '5px',
+                    padding: '9px 6px',
+                    borderRadius: '9px',
+                    border: isSubActive ? '1.5px solid #FFD700' : '1px solid #263047',
+                    backgroundColor: isSubActive ? 'rgba(255, 215, 0, 0.14)' : '#1B2234',
+                    color: isSubActive ? '#FFD700' : '#CBD5E1',
+                    fontSize: 'clamp(11.5px, 3vw, 13px)',
+                    fontWeight: isSubActive ? '800' : '600',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    transition: 'all 0.2s'
+                  }}
+                >
+                  <span style={{ fontSize: '14px', flexShrink: 0 }}>{subTab.icon}</span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{subTab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        )}
         {!currentUser ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', padding: '10px 0 40px 0' }}>
             {/* Blank Blue Box / Image Banner Frame */}
@@ -2618,11 +2666,11 @@ export default function HomePage() {
         ) : activeTab === 'timer' ? (
           // --- ⏰ 스터디 타이머 탭 (모바일 · PC 공용) ---
           <StudyTimer studentName={currentUser} />
-        ) : activeTab === 'mathLearning' && isDesktopMode ? (
-          // --- 🎬 PC 전용 수학학습 (유튜브 등 영상 강의실 · 본인 + 운영자 전용) ---
+        ) : activeTab === 'mathLearning' ? (
+          // --- 🎬 수학학습 (유튜브 등 영상 강의실 · 본인 + 운영자 전용 · 모바일/PC 공용) ---
           <MathLearning studentName={currentUser} isAdmin={isAdmin} />
-        ) : activeTab === 'mathArchive' && isDesktopMode ? (
-          // --- 📁 PC 전용 공통 수학자료 탭 (과목 -> 단원 2단 탭 + 1줄 게시판 리스트) ---
+        ) : activeTab === 'mathArchive' ? (
+          // --- 📁 공통 수학자료 탭 (과목 -> 단원 2단 탭 + 1줄 게시판 리스트 · 모바일/PC 공용) ---
           (() => {
             const curriculumUnits = {
               '전체': [],
@@ -2668,8 +2716,8 @@ export default function HomePage() {
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px', flexWrap: 'wrap', gap: '12px' }}>
                   <div>
-                    <h2 style={{ color: '#60A5FA', fontSize: '19px', margin: '0 0 4px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      📁 수학자료 <span style={{ fontSize: '11px', fontWeight: '700', padding: '2px 8px', borderRadius: '999px', backgroundColor: 'rgba(59,130,246,0.18)', color: '#93C5FD', border: '1px solid rgba(59,130,246,0.35)' }}>PC 공통</span>
+                    <h2 style={{ color: '#60A5FA', fontSize: '19px', margin: '0 0 4px 0', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      📁 수학자료 <span style={{ fontSize: '11px', fontWeight: '700', padding: '2px 8px', borderRadius: '999px', backgroundColor: 'rgba(59,130,246,0.18)', color: '#93C5FD', border: '1px solid rgba(59,130,246,0.35)' }}>공통 자료실</span>
                     </h2>
                     <p style={{ color: '#94A3B8', fontSize: '12.5px', margin: 0 }}>
                       단원별 PDF · 학교 중간/기말 시험지 · 공통 교재를 과목/단원 탭으로 빠르게 찾아 열람·다운로드하세요.
@@ -2790,11 +2838,11 @@ export default function HomePage() {
 
                 {/* 1줄 게시판 리스트 */}
                 <div style={{ backgroundColor: '#131826', border: '1px solid #263047', borderRadius: '10px', overflow: 'hidden' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr 90px 150px', gap: '10px', padding: '9px 14px', backgroundColor: '#1A2236', borderBottom: '1px solid #28334E', fontSize: '11.5px', fontWeight: '700', color: '#94A3B8' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: isDesktopMode ? '140px 1fr 90px 150px' : '78px 1fr 98px', gap: isDesktopMode ? '10px' : '8px', padding: isDesktopMode ? '9px 14px' : '9px 10px', backgroundColor: '#1A2236', borderBottom: '1px solid #28334E', fontSize: '11.5px', fontWeight: '700', color: '#94A3B8' }}>
                     <span>과목 · 단원</span>
                     <span>자료명 (총 {archiveItems.length}건)</span>
-                    <span style={{ textAlign: 'center' }}>구분</span>
-                    <span style={{ textAlign: 'right' }}>열람 / 다운로드</span>
+                    {isDesktopMode && <span style={{ textAlign: 'center' }}>구분</span>}
+                    <span style={{ textAlign: 'right' }}>열람 / 다운</span>
                   </div>
 
                   {archiveItems.length === 0 ? (
@@ -2814,10 +2862,10 @@ export default function HomePage() {
                           onClick={() => setSelectedSchoolMaterial(item)}
                           style={{
                             display: 'grid',
-                            gridTemplateColumns: '140px 1fr 90px 150px',
-                            gap: '10px',
+                            gridTemplateColumns: isDesktopMode ? '140px 1fr 90px 150px' : '78px 1fr 98px',
+                            gap: isDesktopMode ? '10px' : '8px',
                             alignItems: 'center',
-                            padding: '10px 14px',
+                            padding: isDesktopMode ? '10px 14px' : '10px 10px',
                             borderBottom: idx < archiveItems.length - 1 ? '1px solid #1E273B' : 'none',
                             backgroundColor: idx % 2 === 1 ? 'rgba(255,255,255,0.015)' : 'transparent',
                             cursor: 'pointer'
@@ -2835,25 +2883,34 @@ export default function HomePage() {
                           </div>
 
                           <div style={{ minWidth: 0 }}>
-                            <div style={{ color: '#F1F5F9', fontSize: '13.5px', fontWeight: '600', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            <div style={{ color: '#F1F5F9', fontSize: isDesktopMode ? '13.5px' : '13px', fontWeight: '600', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                               {item.title}
                             </div>
+                            {!isDesktopMode && (
+                              <div style={{ marginTop: '3px' }}>
+                                <span style={{ fontSize: '10px', fontWeight: '700', padding: '1px 6px', borderRadius: '999px', backgroundColor: lvStyle.bg, color: lvStyle.color, border: `1px solid ${lvStyle.border}`, whiteSpace: 'nowrap' }}>
+                                  {lvText}
+                                </span>
+                              </div>
+                            )}
                           </div>
 
-                          <div style={{ textAlign: 'center' }}>
-                            <span style={{ fontSize: '11px', fontWeight: '700', padding: '2px 8px', borderRadius: '999px', backgroundColor: lvStyle.bg, color: lvStyle.color, border: `1px solid ${lvStyle.border}`, whiteSpace: 'nowrap' }}>
-                              {lvText}
-                            </span>
-                          </div>
+                          {isDesktopMode && (
+                            <div style={{ textAlign: 'center' }}>
+                              <span style={{ fontSize: '11px', fontWeight: '700', padding: '2px 8px', borderRadius: '999px', backgroundColor: lvStyle.bg, color: lvStyle.color, border: `1px solid ${lvStyle.border}`, whiteSpace: 'nowrap' }}>
+                                {lvText}
+                              </span>
+                            </div>
+                          )}
 
-                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: isDesktopMode ? '6px' : '4px' }} onClick={(e) => e.stopPropagation()}>
                             {pdfHref && (
                               <>
-                                <a href={pdfHref} target="_blank" rel="noopener noreferrer" style={{ padding: '4px 9px', borderRadius: '6px', backgroundColor: '#1E293B', border: '1px solid #3B82F6', color: '#93C5FD', fontWeight: '700', fontSize: '11.5px', textDecoration: 'none', whiteSpace: 'nowrap' }}>
-                                  📄 보기
+                                <a href={pdfHref} target="_blank" rel="noopener noreferrer" style={{ padding: isDesktopMode ? '4px 9px' : '4px 6px', borderRadius: '6px', backgroundColor: '#1E293B', border: '1px solid #3B82F6', color: '#93C5FD', fontWeight: '700', fontSize: isDesktopMode ? '11.5px' : '11px', textDecoration: 'none', whiteSpace: 'nowrap' }}>
+                                  {isDesktopMode ? '📄 보기' : '보기'}
                                 </a>
-                                <a href={pdfHref} download={item.downloadName || true} style={{ padding: '4px 9px', borderRadius: '6px', backgroundColor: '#2563EB', color: '#FFFFFF', fontWeight: '700', fontSize: '11.5px', textDecoration: 'none', whiteSpace: 'nowrap' }}>
-                                  📥 다운
+                                <a href={pdfHref} download={item.downloadName || true} style={{ padding: isDesktopMode ? '4px 9px' : '4px 6px', borderRadius: '6px', backgroundColor: '#2563EB', color: '#FFFFFF', fontWeight: '700', fontSize: isDesktopMode ? '11.5px' : '11px', textDecoration: 'none', whiteSpace: 'nowrap' }}>
+                                  {isDesktopMode ? '📥 다운' : '다운'}
                                 </a>
                               </>
                             )}
