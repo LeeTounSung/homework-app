@@ -95,6 +95,7 @@ export default function MathLearning({ studentName, isAdmin = false }) {
 
   const [subjectFilter, setSubjectFilter] = useState('전체');
   const [studentFilter, setStudentFilter] = useState('전체'); // 운영자 전용 학생 필터
+  const [scopeFilter, setScopeFilter] = useState('전체'); // 학생용: '전체' | '개인' | '공통'
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedVideo, setSelectedVideo] = useState(null);
 
@@ -132,7 +133,12 @@ export default function MathLearning({ studentName, isAdmin = false }) {
     fetchPublic();
   }, []);
 
-  // 본인 + 운영자 전용 필터 적용
+  const isCommonVideo = (v) => {
+    const s = (v?.student || '').trim();
+    return s === '' || s === '전체' || s === '공통';
+  };
+
+  // 공통 영상 + (개인 맞춤 영상은 본인 및 운영자만 열람)
   const allVideos = useMemo(() => {
     const map = new Map();
     localVideos.forEach(v => map.set(String(v.id), { ...v, isLocal: true }));
@@ -141,24 +147,42 @@ export default function MathLearning({ studentName, isAdmin = false }) {
     });
     const combined = Array.from(map.values());
     if (isAdmin) return combined;
-    if (!userKey) return [];
-    return combined.filter(v => (v.student || '').trim() === userKey);
+    return combined.filter(v => {
+      if (isCommonVideo(v)) return true;
+      return Boolean(userKey) && (v.student || '').trim() === userKey;
+    });
   }, [localVideos, publicVideos, isAdmin, userKey]);
 
   const adminStudentList = useMemo(() => {
     if (!isAdmin) return [];
     const set = new Set();
+    let hasCommon = false;
     allVideos.forEach(v => {
-      const s = (v.student || '').trim();
-      if (s) set.add(s);
+      if (isCommonVideo(v)) {
+        hasCommon = true;
+      } else {
+        set.add((v.student || '').trim());
+      }
     });
-    return ['전체', ...Array.from(set)];
+    const list = ['전체'];
+    if (hasCommon) list.push('공통');
+    return [...list, ...Array.from(set)];
   }, [allVideos, isAdmin]);
 
   const filteredVideos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allVideos.filter(v => {
-      if (isAdmin && studentFilter !== '전체' && (v.student || '').trim() !== studentFilter) return false;
+      if (isAdmin && studentFilter !== '전체') {
+        if (studentFilter === '공통') {
+          if (!isCommonVideo(v)) return false;
+        } else if ((v.student || '').trim() !== studentFilter) {
+          return false;
+        }
+      }
+      if (!isAdmin && scopeFilter !== '전체') {
+        if (scopeFilter === '공통' && !isCommonVideo(v)) return false;
+        if (scopeFilter === '개인' && isCommonVideo(v)) return false;
+      }
       if (subjectFilter !== '전체' && v.subject !== subjectFilter) return false;
       if (!q) return true;
       return (
@@ -169,7 +193,7 @@ export default function MathLearning({ studentName, isAdmin = false }) {
         (v.note || '').toLowerCase().includes(q)
       );
     });
-  }, [allVideos, isAdmin, studentFilter, subjectFilter, searchQuery]);
+  }, [allVideos, isAdmin, studentFilter, scopeFilter, subjectFilter, searchQuery]);
 
   // Auto-select first video if none selected
   useEffect(() => {
@@ -191,7 +215,7 @@ export default function MathLearning({ studentName, isAdmin = false }) {
       return;
     }
     const ownerStudent = isAdmin
-      ? (newTargetStudent.trim() || userKey || '공통')
+      ? (newTargetStudent.trim() || '공통')
       : (userKey || 'guest');
 
     if (!isAdmin && !userKey) {
@@ -272,7 +296,7 @@ export default function MathLearning({ studentName, isAdmin = false }) {
                 PC 전용
               </span>
               <span style={{ fontSize: '11.5px', fontWeight: '700', padding: '2px 8px', borderRadius: '999px', backgroundColor: 'rgba(245,158,11,0.16)', color: '#FBBF24', border: '1px solid rgba(245,158,11,0.35)' }}>
-                🔒 {isAdmin ? '운영자 전체 열람' : `${userKey || '로그인 필요'} 본인 전용`}
+                🔒 {isAdmin ? '운영자 전체 관리' : `공통 + ${userKey || '본인'} 맞춤`}
               </span>
             </h2>
             <p style={{ margin: '4px 0 0 0', fontSize: '12.5px', color: '#94A3B8' }}>
@@ -361,12 +385,12 @@ export default function MathLearning({ studentName, isAdmin = false }) {
           </div>
           {isAdmin && (
             <div>
-              <label style={{ display: 'block', fontSize: '12px', color: '#FBBF24', marginBottom: '4px' }}>대상 학생 이름 * (본인·운영자만 열람)</label>
+              <label style={{ display: 'block', fontSize: '12px', color: '#FBBF24', marginBottom: '4px' }}>공개 대상 (비우면 공통 / 학생명 입력 시 본인·운영자 전용)</label>
               <input
                 type="text"
                 value={newTargetStudent}
                 onChange={e => setNewTargetStudent(e.target.value)}
-                placeholder="예: 강백, 혜준, 가천대"
+                placeholder="공통 (전체 공개) 또는 학생명 예: 강백"
                 style={{
                   width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: '8px',
                   border: '1px solid rgba(245,158,11,0.45)', backgroundColor: '#0F172A', color: '#F8FAFC', fontSize: '13.5px'
@@ -538,6 +562,36 @@ export default function MathLearning({ studentName, isAdmin = false }) {
         backgroundColor: '#141927',
         border: '1px solid #263047'
       }}>
+        {!isAdmin && (
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', marginBottom: '10px', paddingBottom: '10px', borderBottom: '1px solid #1E293B' }}>
+            {[
+              { id: '전체', label: '전체 보기' },
+              { id: '개인', label: `🔒 ${userKey || '내'} 맞춤 영상` },
+              { id: '공통', label: '🌐 공통 영상' }
+            ].map(tab => {
+              const active = scopeFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setScopeFilter(tab.id)}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: '999px',
+                    border: active ? '1px solid #38BDF8' : '1px solid #263047',
+                    backgroundColor: active ? 'rgba(56,189,248,0.18)' : '#0F172A',
+                    color: active ? '#7DD3FC' : '#94A3B8',
+                    fontSize: '12px',
+                    fontWeight: active ? '700' : '500',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
         {isAdmin && adminStudentList.length > 1 && (
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', marginBottom: '10px', paddingBottom: '10px', borderBottom: '1px solid #1E293B' }}>
             <span style={{ fontSize: '12px', color: '#FBBF24', fontWeight: '700', marginRight: '4px' }}>👤 학생별 보기:</span>
@@ -636,12 +690,19 @@ export default function MathLearning({ studentName, isAdmin = false }) {
                     <span style={{ fontSize: '14px', color: isSelected ? '#60A5FA' : '#64748B' }}>
                       {isSelected ? '▶' : '🎬'}
                     </span>
-                    {isAdmin && v.student && (
+                    {isCommonVideo(v) ? (
+                      <span style={{
+                        fontSize: '11px', fontWeight: '700', padding: '2px 7px', borderRadius: '6px',
+                        backgroundColor: 'rgba(16,185,129,0.16)', color: '#34D399', whiteSpace: 'nowrap'
+                      }}>
+                        🌐 공통
+                      </span>
+                    ) : (
                       <span style={{
                         fontSize: '11px', fontWeight: '700', padding: '2px 7px', borderRadius: '6px',
                         backgroundColor: 'rgba(245,158,11,0.16)', color: '#FBBF24', whiteSpace: 'nowrap'
                       }}>
-                        👤 {v.student}
+                        🔒 {v.student}
                       </span>
                     )}
                     <span style={{
