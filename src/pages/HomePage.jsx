@@ -245,8 +245,27 @@ export default function HomePage() {
   const [newArchiveUnit, setNewArchiveUnit] = useState('전범위');
   const [newArchiveLevel, setNewArchiveLevel] = useState('공통 교재');
   const [newArchiveMemo, setNewArchiveMemo] = useState('');
+  const [newArchiveTargets, setNewArchiveTargets] = useState('');
 
   const ARCHIVE_SYNC_URL = 'https://script.google.com/macros/s/AKfycbw90fn1whMmrQ9OVzWHstdkUqXlSZXuUV355AoJ7F3PhWy2FkyMHquqPI2TbfB3347f/exec';
+
+  const extractArchiveTargets = (item) => {
+    let raw = String(item?.student || '').trim();
+    if (!raw && item?.memo) {
+      const m = String(item.memo).match(/^대상\s*:\s*([^\n|]+)/);
+      if (m && m[1]) raw = m[1].trim();
+    }
+    if (!raw || raw === '전체' || raw === '공통') return [];
+    return raw.split(/[,，、]+/).map(s => s.trim()).filter(Boolean);
+  };
+
+  const isArchiveVisibleToUser = (item) => {
+    if (isAdmin) return true;
+    const targets = extractArchiveTargets(item);
+    if (targets.length === 0) return true; // 빈칸/공통 -> 전체 공개
+    const u = (currentUser || '').trim();
+    return Boolean(u) && targets.includes(u);
+  };
 
   const resolveArchiveDriveLinks = (rawUrl) => {
     const trimmed = (rawUrl || '').trim();
@@ -325,14 +344,20 @@ export default function HomePage() {
       alert('자료명과 구글 드라이브(또는 PDF) 링크를 모두 입력해 주세요.');
       return;
     }
+    const targetStr = newArchiveTargets.trim();
+    const rawMemo = newArchiveMemo.trim();
+    const encodedMemo = targetStr
+      ? (rawMemo ? `대상:${targetStr} | ${rawMemo}` : `대상:${targetStr}`)
+      : rawMemo;
     const newItem = {
       id: `arc-${Date.now()}`,
+      student: targetStr || '공통',
       subject: newArchiveSubject,
       unit: newArchiveUnit.trim() || '전범위',
       level: newArchiveLevel,
       title,
       pdfUrl,
-      memo: newArchiveMemo.trim(),
+      memo: encodedMemo,
       createdAt: new Date().toISOString().slice(0, 10),
       fromCloud: true
     };
@@ -349,6 +374,7 @@ export default function HomePage() {
     setNewArchiveTitle('');
     setNewArchiveUrl('');
     setNewArchiveMemo('');
+    setNewArchiveTargets('');
     setShowAddArchiveForm(false);
   };
 
@@ -2811,7 +2837,8 @@ export default function HomePage() {
             const levelList = ['전체', '초급', '중급', '고급', '학교 기출', '공통 교재'];
             const q = mathArchiveSearch.trim().toLowerCase();
 
-            const archiveItems = mathArchiveItems.filter(item => {
+            const visibleArchiveBase = mathArchiveItems.filter(isArchiveVisibleToUser);
+            const archiveItems = visibleArchiveBase.filter(item => {
               if (mathArchiveSubjectFilter !== '전체' && item.subject !== mathArchiveSubjectFilter) return false;
               if (mathArchiveUnitFilter !== '전체' && (item.unit || '') !== mathArchiveUnitFilter) return false;
               const itemLevel = item.level || item.category || '';
@@ -2914,6 +2941,18 @@ export default function HomePage() {
                       />
                     </div>
                     <div>
+                      <label style={{ display: 'block', fontSize: '11.5px', color: '#FBBF24', marginBottom: '4px', fontWeight: '700' }}>
+                        공개 대상 (비우면 공통 / 여러 명은 쉼표 구분)
+                      </label>
+                      <input
+                        type="text"
+                        value={newArchiveTargets}
+                        onChange={e => setNewArchiveTargets(e.target.value)}
+                        placeholder="비우면 공통 · 예: 이윤성, 이지성"
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: '8px', border: '1px solid rgba(245,158,11,0.45)', backgroundColor: '#0F172A', color: '#F8FAFC', fontSize: '13px' }}
+                      />
+                    </div>
+                    <div>
                       <label style={{ display: 'block', fontSize: '11.5px', color: '#94A3B8', marginBottom: '4px' }}>자료명 *</label>
                       <input
                         type="text"
@@ -2981,8 +3020,8 @@ export default function HomePage() {
                   {subjectList.map(subj => {
                     const isActive = mathArchiveSubjectFilter === subj;
                     const count = subj === '전체'
-                      ? mathArchiveItems.length
-                      : mathArchiveItems.filter(i => i.subject === subj).length;
+                      ? visibleArchiveBase.length
+                      : visibleArchiveBase.filter(i => i.subject === subj).length;
                     return (
                       <button
                         key={subj}
@@ -3115,8 +3154,18 @@ export default function HomePage() {
                           </div>
 
                           <div style={{ minWidth: 0 }}>
-                            <div style={{ color: '#F1F5F9', fontSize: isDesktopMode ? '13.5px' : '13px', fontWeight: '600', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                              {item.title}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                              {(() => {
+                                const targets = extractArchiveTargets(item);
+                                return targets.length > 0 ? (
+                                  <span style={{ fontSize: '10.5px', fontWeight: '700', padding: '1px 6px', borderRadius: '6px', backgroundColor: 'rgba(245,158,11,0.16)', color: '#FBBF24', border: '1px solid rgba(245,158,11,0.35)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                                    🔒 {targets.join(', ')}
+                                  </span>
+                                ) : null;
+                              })()}
+                              <span style={{ color: '#F1F5F9', fontSize: isDesktopMode ? '13.5px' : '13px', fontWeight: '600', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {item.title}
+                              </span>
                             </div>
                             {!isDesktopMode && (
                               <div style={{ marginTop: '3px' }}>

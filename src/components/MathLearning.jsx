@@ -150,12 +150,15 @@ export default function MathLearning({ studentName, isAdmin = false }) {
     fetchPublicAndCloud();
   }, []);
 
-  const isCommonVideo = (v) => {
-    const s = (v?.student || '').trim();
-    return s === '' || s === '전체' || s === '공통';
+  const parseTargetStudents = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s || s === '전체' || s === '공통') return [];
+    return s.split(/[,，、]+/).map(x => x.trim()).filter(Boolean);
   };
 
-  // 공통 영상 + (개인 맞춤 영상은 본인 및 운영자만 열람)
+  const isCommonVideo = (v) => parseTargetStudents(v?.student).length === 0;
+
+  // 공통 영상 + (개인/다중 지정 영상은 대상 학생 본인 및 운영자만 열람)
   const allVideos = useMemo(() => {
     const map = new Map();
     localVideos.forEach(v => map.set(String(v.id), { ...v, isLocal: true }));
@@ -165,8 +168,9 @@ export default function MathLearning({ studentName, isAdmin = false }) {
     const combined = Array.from(map.values());
     if (isAdmin) return combined;
     return combined.filter(v => {
-      if (isCommonVideo(v)) return true;
-      return Boolean(userKey) && (v.student || '').trim() === userKey;
+      const targets = parseTargetStudents(v?.student);
+      if (targets.length === 0) return true;
+      return Boolean(userKey) && targets.includes(userKey);
     });
   }, [localVideos, publicVideos, isAdmin, userKey]);
 
@@ -175,10 +179,11 @@ export default function MathLearning({ studentName, isAdmin = false }) {
     const set = new Set();
     let hasCommon = false;
     allVideos.forEach(v => {
-      if (isCommonVideo(v)) {
+      const targets = parseTargetStudents(v?.student);
+      if (targets.length === 0) {
         hasCommon = true;
       } else {
-        set.add((v.student || '').trim());
+        targets.forEach(name => set.add(name));
       }
     });
     const list = ['전체'];
@@ -190,9 +195,10 @@ export default function MathLearning({ studentName, isAdmin = false }) {
     const q = searchQuery.trim().toLowerCase();
     return allVideos.filter(v => {
       if (isAdmin && studentFilter !== '전체') {
+        const targets = parseTargetStudents(v?.student);
         if (studentFilter === '공통') {
-          if (!isCommonVideo(v)) return false;
-        } else if ((v.student || '').trim() !== studentFilter) {
+          if (targets.length > 0) return false;
+        } else if (!targets.includes(studentFilter)) {
           return false;
         }
       }
@@ -415,12 +421,12 @@ export default function MathLearning({ studentName, isAdmin = false }) {
           </div>
           {isAdmin && (
             <div>
-              <label style={{ display: 'block', fontSize: '12px', color: '#FBBF24', marginBottom: '4px' }}>공개 대상 (비우면 공통 / 학생명 입력 시 본인·운영자 전용)</label>
+              <label style={{ display: 'block', fontSize: '12px', color: '#FBBF24', marginBottom: '4px' }}>공개 대상 (비우면 공통 / 여러 명은 쉼표로 구분)</label>
               <input
                 type="text"
                 value={newTargetStudent}
                 onChange={e => setNewTargetStudent(e.target.value)}
-                placeholder="공통 (전체 공개) 또는 학생명 예: 강백"
+                placeholder="비우면 공통 · 예: 이윤성, 이지성"
                 style={{
                   width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: '8px',
                   border: '1px solid rgba(245,158,11,0.45)', backgroundColor: '#0F172A', color: '#F8FAFC', fontSize: '13.5px'
