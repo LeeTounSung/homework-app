@@ -3154,18 +3154,8 @@ export default function HomePage() {
                           </div>
 
                           <div style={{ minWidth: 0 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-                              {(() => {
-                                const targets = extractArchiveTargets(item);
-                                return targets.length > 0 ? (
-                                  <span style={{ fontSize: '10.5px', fontWeight: '700', padding: '1px 6px', borderRadius: '6px', backgroundColor: 'rgba(245,158,11,0.16)', color: '#FBBF24', border: '1px solid rgba(245,158,11,0.35)', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                                    🔒 {targets.join(', ')}
-                                  </span>
-                                ) : null;
-                              })()}
-                              <span style={{ color: '#F1F5F9', fontSize: isDesktopMode ? '13.5px' : '13px', fontWeight: '600', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                {item.title}
-                              </span>
+                            <div style={{ color: '#F1F5F9', fontSize: isDesktopMode ? '13.5px' : '13px', fontWeight: '600', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {item.title}
                             </div>
                             {!isDesktopMode && (
                               <div style={{ marginTop: '3px' }}>

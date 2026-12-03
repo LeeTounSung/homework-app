@@ -726,21 +726,6 @@ export default function MathLearning({ studentName, isAdmin = false }) {
                     <span style={{ fontSize: '14px', color: isSelected ? '#60A5FA' : '#64748B' }}>
                       {isSelected ? '▶' : '🎬'}
                     </span>
-                    {isCommonVideo(v) ? (
-                      <span style={{
-                        fontSize: '11px', fontWeight: '700', padding: '2px 7px', borderRadius: '6px',
-                        backgroundColor: 'rgba(16,185,129,0.16)', color: '#34D399', whiteSpace: 'nowrap'
-                      }}>
-                        🌐 공통
-                      </span>
-                    ) : (
-                      <span style={{
-                        fontSize: '11px', fontWeight: '700', padding: '2px 7px', borderRadius: '6px',
-                        backgroundColor: 'rgba(245,158,11,0.16)', color: '#FBBF24', whiteSpace: 'nowrap'
-                      }}>
-                        🔒 {v.student}
-                      </span>
-                    )}
                     <span style={{
                       fontSize: '11.5px', fontWeight: '700', padding: '2px 7px', borderRadius: '6px',
                       backgroundColor: '#1E293B', color: '#93C5FD', whiteSpace: 'nowrap'
