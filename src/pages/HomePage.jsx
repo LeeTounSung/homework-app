@@ -179,7 +179,7 @@ export default function HomePage() {
         // 구글 시트 클라우드(type=school)에서도 실시간 추가분 병합
         let cloudList = [];
         try {
-          const cloudRes = await fetch('https://script.google.com/macros/s/AKfycbxJ_5WMd_j57_Zzpg5KJILVB_L5Hgh-oBryYtkXvAsuzDe3LnWQ4LA3pYEbuoB6wNU/exec?type=school');
+          const cloudRes = await fetch('https://script.google.com/macros/s/AKfycbw90fn1whMmrQ9OVzWHstdkUqXlSZXuUV355AoJ7F3PhWy2FkyMHquqPI2TbfB3347f/exec?type=school');
           if (cloudRes.ok) {
             const cloudJson = await cloudRes.json();
             if (cloudJson && cloudJson.ok && Array.isArray(cloudJson.items)) {
@@ -246,7 +246,7 @@ export default function HomePage() {
   const [newArchiveLevel, setNewArchiveLevel] = useState('공통 교재');
   const [newArchiveMemo, setNewArchiveMemo] = useState('');
 
-  const ARCHIVE_SYNC_URL = 'https://script.google.com/macros/s/AKfycbxJ_5WMd_j57_Zzpg5KJILVB_L5Hgh-oBryYtkXvAsuzDe3LnWQ4LA3pYEbuoB6wNU/exec';
+  const ARCHIVE_SYNC_URL = 'https://script.google.com/macros/s/AKfycbw90fn1whMmrQ9OVzWHstdkUqXlSZXuUV355AoJ7F3PhWy2FkyMHquqPI2TbfB3347f/exec';
 
   const resolveArchiveDriveLinks = (rawUrl) => {
     const trimmed = (rawUrl || '').trim();
@@ -443,7 +443,7 @@ export default function HomePage() {
 
       const updated = [newMaterial, ...schoolMaterials];
       saveSchoolMaterialsList(updated);
-      fetch('https://script.google.com/macros/s/AKfycbxJ_5WMd_j57_Zzpg5KJILVB_L5Hgh-oBryYtkXvAsuzDe3LnWQ4LA3pYEbuoB6wNU/exec', {
+      fetch('https://script.google.com/macros/s/AKfycbw90fn1whMmrQ9OVzWHstdkUqXlSZXuUV355AoJ7F3PhWy2FkyMHquqPI2TbfB3347f/exec', {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
@@ -482,7 +482,7 @@ export default function HomePage() {
       } catch (e) {}
       const updated = schoolMaterials.filter(m => String(m.id) !== String(id));
       saveSchoolMaterialsList(updated);
-      fetch('https://script.google.com/macros/s/AKfycbxJ_5WMd_j57_Zzpg5KJILVB_L5Hgh-oBryYtkXvAsuzDe3LnWQ4LA3pYEbuoB6wNU/exec', {
+      fetch('https://script.google.com/macros/s/AKfycbw90fn1whMmrQ9OVzWHstdkUqXlSZXuUV355AoJ7F3PhWy2FkyMHquqPI2TbfB3347f/exec', {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ type: 'school', action: 'delete', id })
