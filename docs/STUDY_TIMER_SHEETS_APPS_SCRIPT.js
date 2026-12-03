@@ -1,12 +1,12 @@
 /**
- * homework-app 통합 클라우드 동기화 Apps Script v2
- * (⏰ 스터디 타이머 + 🎬 수학학습 영상 + 🏫 학교 자료실 실시간 동기화)
+ * homework-app 통합 클라우드 동기화 Apps Script v3
+ * (⏰ 스터디 타이머 + 🎬 수학학습 영상 + 🏫 학교 자료실 + 📁 수학자료 구글드라이브 링크)
  *
  * [업데이트 방법]
  * 1. 기존 구글 시트 상단 메뉴 [확장 프로그램] -> [Apps Script] 열기
  * 2. 기존 코드를 모두 지우고 아래 코드를 그대로 붙여넣기 -> 저장(Ctrl+S)
  * 3. 우측 상단 [배포] -> [배포 관리] -> 연필(수정) 아이콘 -> 버전: [새 버전] 선택 -> [배포] 클릭!
- *    (※ 기존 웹 앱 URL이 그대로 유지되므로 앱을 다시 설정할 필요가 없습니다!)
+ *    (※ 배포 관리에서 새 버전으로 업데이트하면 기존 웹 앱 URL이 그대로 유지됩니다!)
  */
 
 const SHEETS = {
@@ -21,6 +21,10 @@ const SHEETS = {
   school: {
     name: 'SchoolMaterials',
     headers: ['id', 'studentName', 'title', 'subject', 'category', 'pdfUrl', 'memo', 'createdAt']
+  },
+  archive: {
+    name: 'MathArchive',
+    headers: ['id', 'subject', 'unit', 'level', 'title', 'pdfUrl', 'memo', 'createdAt']
   }
 };
 
@@ -48,6 +52,25 @@ function doGet(e) {
   try {
     const type = (e && e.parameter && e.parameter.type) ? String(e.parameter.type).trim() : 'timer';
     const studentFilter = (e && e.parameter && e.parameter.student) ? String(e.parameter.student).trim() : '';
+
+    if (type === 'archive') {
+      const { sheet, headers } = getOrCreateSheet_('archive');
+      const lastRow = sheet.getLastRow();
+      if (lastRow <= 1) return jsonResponse_({ ok: true, items: [] });
+      const values = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+      const items = values.map((r, idx) => ({
+        id: String(r[0] || `arc-row-${idx + 2}`),
+        subject: String(r[1] || '공통수학1').trim(),
+        unit: String(r[2] || '전범위').trim(),
+        level: String(r[3] || '공통 교재').trim(),
+        title: String(r[4] || '').trim(),
+        pdfUrl: String(r[5] || '').trim(),
+        memo: String(r[6] || '').trim(),
+        createdAt: String(r[7] || ''),
+        fromCloud: true
+      })).filter(it => it.title && it.pdfUrl).reverse();
+      return jsonResponse_({ ok: true, items });
+    }
 
     if (type === 'videos') {
       const { sheet, headers } = getOrCreateSheet_('videos');
@@ -129,6 +152,27 @@ function doPost(e) {
     const data = JSON.parse(raw);
     const type = String(data.type || 'timer').trim();
     const action = String(data.action || 'add').trim();
+
+    if (type === 'archive') {
+      const { sheet } = getOrCreateSheet_('archive');
+      if (action === 'delete') {
+        deleteRowById_(sheet, data.id);
+        return jsonResponse_({ ok: true, deleted: data.id });
+      }
+      const id = String(data.id || `arc-${Date.now()}`);
+      deleteRowById_(sheet, id);
+      sheet.appendRow([
+        id,
+        String(data.subject || '공통수학1').trim(),
+        String(data.unit || '전범위').trim(),
+        String(data.level || '공통 교재').trim(),
+        String(data.title || '').trim(),
+        String(data.pdfUrl || data.url || '').trim(),
+        String(data.memo || '').trim(),
+        String(data.createdAt || new Date().toISOString().slice(0, 10))
+      ]);
+      return jsonResponse_({ ok: true, id });
+    }
 
     if (type === 'videos') {
       const { sheet } = getOrCreateSheet_('videos');

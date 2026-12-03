@@ -224,26 +224,148 @@ export default function HomePage() {
   const [schoolCategoryFilter, setSchoolCategoryFilter] = useState('전체'); // '전체' | '📄 프린트/유인물' | '📚 부교재' | '✏️ 수행평가' | '📝 기출/예상'
   const [schoolSubjectFilter, setSchoolSubjectFilter] = useState('전체');
   const [schoolSearch, setSchoolSearch] = useState('');
-  const [mathArchiveItems, setMathArchiveItems] = useState([]);
+  const [mathArchiveItems, setMathArchiveItems] = useState(() => {
+    try {
+      const raw = localStorage.getItem('homework_app_math_archive_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {}
+    return [];
+  });
   const [mathArchiveSearch, setMathArchiveSearch] = useState('');
   const [mathArchiveSubjectFilter, setMathArchiveSubjectFilter] = useState('전체');
   const [mathArchiveUnitFilter, setMathArchiveUnitFilter] = useState('전체');
   const [mathArchiveLevelFilter, setMathArchiveLevelFilter] = useState('전체');
+  const [showAddArchiveForm, setShowAddArchiveForm] = useState(false);
+  const [newArchiveTitle, setNewArchiveTitle] = useState('');
+  const [newArchiveUrl, setNewArchiveUrl] = useState('');
+  const [newArchiveSubject, setNewArchiveSubject] = useState('공통수학1');
+  const [newArchiveUnit, setNewArchiveUnit] = useState('전범위');
+  const [newArchiveLevel, setNewArchiveLevel] = useState('공통 교재');
+  const [newArchiveMemo, setNewArchiveMemo] = useState('');
+
+  const ARCHIVE_SYNC_URL = 'https://script.google.com/macros/s/AKfycbxJ_5WMd_j57_Zzpg5KJILVB_L5Hgh-oBryYtkXvAsuzDe3LnWQ4LA3pYEbuoB6wNU/exec';
+
+  const resolveArchiveDriveLinks = (rawUrl) => {
+    const trimmed = (rawUrl || '').trim();
+    if (!trimmed) return { viewHref: '', downloadHref: '', isDrive: false };
+    if (trimmed.includes('drive.google.com')) {
+      const match =
+        trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+        trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/) ||
+        trimmed.match(/\/d\/([a-zA-Z0-9_-]+)/);
+      if (match && match[1]) {
+        const fileId = match[1];
+        return {
+          viewHref: `https://drive.google.com/file/d/${fileId}/preview`,
+          downloadHref: `https://drive.google.com/uc?export=download&id=${fileId}`,
+          isDrive: true
+        };
+      }
+    }
+    const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '') + '/';
+    const resolved = (trimmed.startsWith('http://') || trimmed.startsWith('https://'))
+      ? trimmed
+      : `${base}${trimmed.replace(/^\/+/, '')}`;
+    return { viewHref: resolved, downloadHref: resolved, isDrive: false };
+  };
 
   useEffect(() => {
     const fetchMathArchive = async () => {
+      const mergedMap = new Map();
+      // 1. 구글 시트(MathArchive 탭) 실시간 클라우드 자료
+      try {
+        const cloudRes = await fetch(`${ARCHIVE_SYNC_URL}?type=archive`);
+        if (cloudRes.ok) {
+          const cloudJson = await cloudRes.json();
+          if (cloudJson && cloudJson.ok && Array.isArray(cloudJson.items)) {
+            cloudJson.items.forEach(item => {
+              if (item && item.title) mergedMap.set(String(item.id), { ...item, fromCloud: true });
+            });
+          }
+        }
+      } catch (e) {
+        console.warn('Cloud MathArchive fetch skipped:', e);
+      }
+      // 2. 기존 정적 public/mathArchive.json 보조 병합
       try {
         const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '') + '/';
         const res = await fetch(`${base}mathArchive.json?t=${Date.now()}`);
-        if (!res.ok) return;
-        const list = await res.json();
-        if (Array.isArray(list)) setMathArchiveItems(list);
+        if (res.ok) {
+          const list = await res.json();
+          if (Array.isArray(list)) {
+            list.forEach(item => {
+              if (item && item.title && !mergedMap.has(String(item.id))) {
+                mergedMap.set(String(item.id), item);
+              }
+            });
+          }
+        }
       } catch (e) {
         console.warn('mathArchive.json fetch skipped:', e);
+      }
+      const nextList = Array.from(mergedMap.values());
+      if (nextList.length > 0) {
+        setMathArchiveItems(nextList);
+        try {
+          localStorage.setItem('homework_app_math_archive_v1', JSON.stringify(nextList));
+        } catch (e) {}
       }
     };
     fetchMathArchive();
   }, []);
+
+  const handleAddArchiveItem = (e) => {
+    e.preventDefault();
+    const title = newArchiveTitle.trim();
+    const pdfUrl = newArchiveUrl.trim();
+    if (!title || !pdfUrl) {
+      alert('자료명과 구글 드라이브(또는 PDF) 링크를 모두 입력해 주세요.');
+      return;
+    }
+    const newItem = {
+      id: `arc-${Date.now()}`,
+      subject: newArchiveSubject,
+      unit: newArchiveUnit.trim() || '전범위',
+      level: newArchiveLevel,
+      title,
+      pdfUrl,
+      memo: newArchiveMemo.trim(),
+      createdAt: new Date().toISOString().slice(0, 10),
+      fromCloud: true
+    };
+    const next = [newItem, ...mathArchiveItems];
+    setMathArchiveItems(next);
+    try {
+      localStorage.setItem('homework_app_math_archive_v1', JSON.stringify(next));
+    } catch (err) {}
+    fetch(ARCHIVE_SYNC_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ type: 'archive', action: 'add', ...newItem })
+    }).catch(() => {});
+    setNewArchiveTitle('');
+    setNewArchiveUrl('');
+    setNewArchiveMemo('');
+    setShowAddArchiveForm(false);
+  };
+
+  const handleDeleteArchiveItem = (id, e) => {
+    e.stopPropagation();
+    if (!window.confirm('이 수학자료를 삭제할까요? (구글 시트에서도 삭제됩니다)')) return;
+    const next = mathArchiveItems.filter(it => String(it.id) !== String(id));
+    setMathArchiveItems(next);
+    try {
+      localStorage.setItem('homework_app_math_archive_v1', JSON.stringify(next));
+    } catch (err) {}
+    fetch(ARCHIVE_SYNC_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ type: 'archive', action: 'delete', id })
+    }).catch(() => {});
+  };
 
   const [isSchoolModalOpen, setIsSchoolModalOpen] = useState(false);
   const [schoolTitle, setSchoolTitle] = useState('');
@@ -2723,24 +2845,136 @@ export default function HomePage() {
                       단원별 PDF · 학교 중간/기말 시험지 · 공통 교재를 과목/단원 탭으로 빠르게 찾아 열람·다운로드하세요.
                     </p>
                   </div>
-                  <input
-                    type="text"
-                    value={mathArchiveSearch}
-                    onChange={(e) => setMathArchiveSearch(e.target.value)}
-                    placeholder="🔍 자료명, 단원, 학교명 검색..."
-                    style={{
-                      width: '280px',
-                      maxWidth: '100%',
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid #334155',
-                      backgroundColor: '#0F131F',
-                      color: '#F8FAFC',
-                      fontSize: '13px',
-                      outline: 'none'
-                    }}
-                  />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <input
+                      type="text"
+                      value={mathArchiveSearch}
+                      onChange={(e) => setMathArchiveSearch(e.target.value)}
+                      placeholder="🔍 자료명, 단원, 학교명 검색..."
+                      style={{
+                        width: '240px',
+                        maxWidth: '100%',
+                        padding: '8px 12px',
+                        borderRadius: '8px',
+                        border: '1px solid #334155',
+                        backgroundColor: '#0F131F',
+                        color: '#F8FAFC',
+                        fontSize: '13px',
+                        outline: 'none'
+                      }}
+                    />
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddArchiveForm(v => !v)}
+                        style={{
+                          padding: '8px 14px',
+                          borderRadius: '8px',
+                          border: 'none',
+                          backgroundColor: showAddArchiveForm ? '#334155' : '#2563EB',
+                          color: '#FFFFFF',
+                          fontWeight: '700',
+                          fontSize: '12.5px',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        {showAddArchiveForm ? '✕ 닫기' : '➕ 드라이브 자료 추가'}
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {/* 운영자 전용: 구글 드라이브 링크 수동 등록 폼 */}
+                {isAdmin && showAddArchiveForm && (
+                  <form
+                    onSubmit={handleAddArchiveItem}
+                    style={{
+                      padding: '16px',
+                      marginBottom: '14px',
+                      borderRadius: '12px',
+                      backgroundColor: '#141927',
+                      border: '1px solid rgba(59,130,246,0.45)',
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                      gap: '10px'
+                    }}
+                  >
+                    <div style={{ gridColumn: '1 / -1' }}>
+                      <label style={{ display: 'block', fontSize: '11.5px', color: '#93C5FD', marginBottom: '4px', fontWeight: '700' }}>
+                        구글 드라이브 공유 링크 (또는 PDF URL) *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={newArchiveUrl}
+                        onChange={e => setNewArchiveUrl(e.target.value)}
+                        placeholder="https://drive.google.com/file/d/.../view?usp=sharing"
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: '8px', border: '1px solid #334155', backgroundColor: '#0F172A', color: '#F8FAFC', fontSize: '13px' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11.5px', color: '#94A3B8', marginBottom: '4px' }}>자료명 *</label>
+                      <input
+                        type="text"
+                        required
+                        value={newArchiveTitle}
+                        onChange={e => setNewArchiveTitle(e.target.value)}
+                        placeholder="예: 공통수학1 중간고사 대비 기출 30제"
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: '8px', border: '1px solid #334155', backgroundColor: '#0F172A', color: '#F8FAFC', fontSize: '13px' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11.5px', color: '#94A3B8', marginBottom: '4px' }}>과목</label>
+                      <select
+                        value={newArchiveSubject}
+                        onChange={e => setNewArchiveSubject(e.target.value)}
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: '8px', border: '1px solid #334155', backgroundColor: '#0F172A', color: '#F8FAFC', fontSize: '13px' }}
+                      >
+                        {subjectList.filter(s => s !== '전체').map(s => (
+                          <option key={s} value={s}>{s}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11.5px', color: '#94A3B8', marginBottom: '4px' }}>단원 / 시험</label>
+                      <input
+                        type="text"
+                        value={newArchiveUnit}
+                        onChange={e => setNewArchiveUnit(e.target.value)}
+                        placeholder="예: 중간고사, 기말고사, 전범위, 다항식"
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: '8px', border: '1px solid #334155', backgroundColor: '#0F172A', color: '#F8FAFC', fontSize: '13px' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11.5px', color: '#94A3B8', marginBottom: '4px' }}>구분</label>
+                      <select
+                        value={newArchiveLevel}
+                        onChange={e => setNewArchiveLevel(e.target.value)}
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: '8px', border: '1px solid #334155', backgroundColor: '#0F172A', color: '#F8FAFC', fontSize: '13px' }}
+                      >
+                        {levelList.filter(l => l !== '전체').map(l => (
+                          <option key={l} value={l}>{l}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setShowAddArchiveForm(false)}
+                        style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #334155', backgroundColor: '#1E293B', color: '#CBD5E1', fontSize: '12.5px', cursor: 'pointer' }}
+                      >
+                        취소
+                      </button>
+                      <button
+                        type="submit"
+                        style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', backgroundColor: '#10B981', color: '#FFFFFF', fontWeight: '800', fontSize: '12.5px', cursor: 'pointer' }}
+                      >
+                        💾 구글 시트에 즉시 등록
+                      </button>
+                    </div>
+                  </form>
+                )}
 
                 {/* 1단: 과목 탭 */}
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', padding: '10px 12px', backgroundColor: '#141927', borderRadius: '10px 10px 0 0', border: '1px solid #263047', borderBottom: '1px solid #1F2940' }}>
@@ -2838,7 +3072,7 @@ export default function HomePage() {
 
                 {/* 1줄 게시판 리스트 */}
                 <div style={{ backgroundColor: '#131826', border: '1px solid #263047', borderRadius: '10px', overflow: 'hidden' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: isDesktopMode ? '140px 1fr 90px 150px' : '78px 1fr 98px', gap: isDesktopMode ? '10px' : '8px', padding: isDesktopMode ? '9px 14px' : '9px 10px', backgroundColor: '#1A2236', borderBottom: '1px solid #28334E', fontSize: '11.5px', fontWeight: '700', color: '#94A3B8' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: isDesktopMode ? '140px 1fr 90px 185px' : '78px 1fr 98px', gap: isDesktopMode ? '10px' : '8px', padding: isDesktopMode ? '9px 14px' : '9px 10px', backgroundColor: '#1A2236', borderBottom: '1px solid #28334E', fontSize: '11.5px', fontWeight: '700', color: '#94A3B8' }}>
                     <span>과목 · 단원</span>
                     <span>자료명 (총 {archiveItems.length}건)</span>
                     {isDesktopMode && <span style={{ textAlign: 'center' }}>구분</span>}
@@ -2851,9 +3085,7 @@ export default function HomePage() {
                     </div>
                   ) : (
                     archiveItems.map((item, idx) => {
-                      const rawPdf = (item.pdfUrl || '').trim();
-                      const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '') + '/';
-                      const pdfHref = rawPdf ? ((rawPdf.startsWith('http://') || rawPdf.startsWith('https://')) ? rawPdf : `${base}${rawPdf.replace(/^\/+/, '')}`) : '';
+                      const { viewHref, downloadHref, isDrive } = resolveArchiveDriveLinks(item.pdfUrl);
                       const lvText = item.level || '공통 교재';
                       const lvStyle = levelStyleMap[lvText] || levelStyleMap['공통 교재'];
                       return (
@@ -2862,7 +3094,7 @@ export default function HomePage() {
                           onClick={() => setSelectedSchoolMaterial(item)}
                           style={{
                             display: 'grid',
-                            gridTemplateColumns: isDesktopMode ? '140px 1fr 90px 150px' : '78px 1fr 98px',
+                            gridTemplateColumns: isDesktopMode ? '140px 1fr 90px 185px' : '78px 1fr 98px',
                             gap: isDesktopMode ? '10px' : '8px',
                             alignItems: 'center',
                             padding: isDesktopMode ? '10px 14px' : '10px 10px',
@@ -2903,16 +3135,26 @@ export default function HomePage() {
                             </div>
                           )}
 
-                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: isDesktopMode ? '6px' : '4px' }} onClick={(e) => e.stopPropagation()}>
-                            {pdfHref && (
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: isDesktopMode ? '5px' : '4px', alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
+                            {viewHref && (
                               <>
-                                <a href={pdfHref} target="_blank" rel="noopener noreferrer" style={{ padding: isDesktopMode ? '4px 9px' : '4px 6px', borderRadius: '6px', backgroundColor: '#1E293B', border: '1px solid #3B82F6', color: '#93C5FD', fontWeight: '700', fontSize: isDesktopMode ? '11.5px' : '11px', textDecoration: 'none', whiteSpace: 'nowrap' }}>
+                                <a href={viewHref} target="_blank" rel="noopener noreferrer" style={{ padding: isDesktopMode ? '4px 9px' : '4px 6px', borderRadius: '6px', backgroundColor: '#1E293B', border: '1px solid #3B82F6', color: '#93C5FD', fontWeight: '700', fontSize: isDesktopMode ? '11.5px' : '11px', textDecoration: 'none', whiteSpace: 'nowrap' }}>
                                   {isDesktopMode ? '📄 보기' : '보기'}
                                 </a>
-                                <a href={pdfHref} download={item.downloadName || true} style={{ padding: isDesktopMode ? '4px 9px' : '4px 6px', borderRadius: '6px', backgroundColor: '#2563EB', color: '#FFFFFF', fontWeight: '700', fontSize: isDesktopMode ? '11.5px' : '11px', textDecoration: 'none', whiteSpace: 'nowrap' }}>
+                                <a href={downloadHref} target={isDrive ? '_blank' : undefined} rel={isDrive ? 'noopener noreferrer' : undefined} download={!isDrive ? (item.downloadName || true) : undefined} style={{ padding: isDesktopMode ? '4px 9px' : '4px 6px', borderRadius: '6px', backgroundColor: '#2563EB', color: '#FFFFFF', fontWeight: '700', fontSize: isDesktopMode ? '11.5px' : '11px', textDecoration: 'none', whiteSpace: 'nowrap' }}>
                                   {isDesktopMode ? '📥 다운' : '다운'}
                                 </a>
                               </>
+                            )}
+                            {isAdmin && item.fromCloud && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleDeleteArchiveItem(item.id, e)}
+                                style={{ padding: '4px 7px', borderRadius: '6px', border: '1px solid rgba(239,68,68,0.4)', backgroundColor: 'rgba(239,68,68,0.14)', color: '#F87171', fontSize: '11px', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                                title="삭제"
+                              >
+                                삭제
+                              </button>
                             )}
                           </div>
                         </div>
