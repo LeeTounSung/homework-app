@@ -157,9 +157,8 @@ export const callOpenRouterGeminiVision = async (openrouterKey, prompt, base64Im
   }
 
   const visionModels = [
-    'google/gemini-3.5-flash-lite',
-    'qwen/qwen3-vl-30b-a3b-instruct',
-    'google/gemini-2.5-flash-lite'
+    'google/gemini-2.5-flash-lite',
+    'qwen/qwen3-vl-30b-a3b-instruct'
   ];
 
   let lastErr = null;
