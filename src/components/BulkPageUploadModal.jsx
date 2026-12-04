@@ -414,16 +414,57 @@ export default function BulkPageUploadModal({
             {unsolvedNums.length > 0 && (
               <div style={{
                 marginBottom: '10px',
-                padding: '8px 10px',
+                padding: '10px 12px',
                 borderRadius: '8px',
-                backgroundColor: 'rgba(148,163,184,0.12)',
-                border: '1px solid rgba(148,163,184,0.3)',
+                backgroundColor: 'rgba(245,158,11,0.12)',
+                border: '1px solid rgba(245,158,11,0.35)',
                 fontSize: '12px',
                 color: '#E2E8F0',
                 lineHeight: 1.5
               }}>
-                <strong style={{ color: '#FBBF24' }}>⬜ 못 푼 문제 (미풀이):</strong>{' '}
-                {unsolvedNums.map(n => `${n}번`).join(', ')}
+                <div>
+                  <strong style={{ color: '#FBBF24' }}>⬜ 못 푼 문제 (미풀이):</strong>{' '}
+                  {unsolvedNums.map(n => `${n}번`).join(', ')}
+                </div>
+                <button
+                  type="button"
+                  disabled={isGrading}
+                  onClick={async () => {
+                    const metaList = buildProblemMetaList();
+                    const metaMap = new Map(metaList.map(m => [m.problemNumber, m]));
+                    const markIncorrect = unsolvedNums
+                      .map(num => {
+                        const m = metaMap.get(num);
+                        if (!m) return null;
+                        return {
+                          groupId: m.groupId,
+                          problemNumber: num,
+                          gradeResult: 'incorrect',
+                          studentAnswer: '미풀이',
+                          aiFeedback: '⬜ [미풀이 → 오답 처리] 문제집 페이지에 풀이가 작성되지 않아 오답으로 기록되었습니다.',
+                          upsert: true
+                        };
+                      })
+                      .filter(Boolean);
+                    if (markIncorrect.length > 0) {
+                      await evaluateProblemsBatch(hw.id, markIncorrect);
+                      alert(`못 푼 ${markIncorrect.length}문항을 오답(❌ 틀림)으로 반영했습니다.`);
+                    }
+                  }}
+                  style={{
+                    marginTop: '8px',
+                    padding: '6px 12px',
+                    borderRadius: '7px',
+                    border: '1px solid rgba(239,68,68,0.5)',
+                    backgroundColor: 'rgba(239,68,68,0.18)',
+                    color: '#FCA5A5',
+                    fontSize: '12px',
+                    fontWeight: '700',
+                    cursor: 'pointer'
+                  }}
+                >
+                  ❌ 못 푼 {unsolvedNums.length}문항도 오답(틀림)으로 일괄 처리
+                </button>
               </div>
             )}
 

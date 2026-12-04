@@ -1884,28 +1884,37 @@ export default function HomePage() {
               {(() => {
                 let totalCorrect = 0;
                 let totalIncorrect = 0;
+                let totalUnsolved = 0;
                 let totalSubmitted = 0;
                 let totalProblems = 0;
 
                 filteredData.forEach(section => {
                   section.homeworks.forEach(hw => {
                     const sub = hw.submittedProblems || [];
-                    totalCorrect += sub.filter(p => p.status === 'correct').length;
-                    totalIncorrect += sub.filter(p => p.status === 'incorrect').length;
+                    const hwCorrect = sub.filter(p => p.status === 'correct').length;
+                    const hwIncorrect = sub.filter(p => p.status === 'incorrect').length;
+                    const hwExempt = sub.filter(p => p.status === 'exempt').length;
+                    const hwActualSub = sub.filter(p => p.status !== 'exempt' && p.status !== 'unsubmitted').length;
+                    totalCorrect += hwCorrect;
+                    totalIncorrect += hwIncorrect;
                     totalSubmitted += sub.filter(p => p.status === 'submitted').length;
                     if (hw.problemGroups) {
-                      totalProblems += hw.problemGroups.reduce((sum, g) => sum + (g.problems ? g.problems.length : 0), 0);
+                      const hwTotal = hw.problemGroups.reduce((sum, g) => sum + (g.problems ? g.problems.length : 0), 0);
+                      totalProblems += hwTotal;
+                      if (hwCorrect + hwIncorrect > 0) {
+                        totalUnsolved += Math.max(0, hwTotal - hwExempt - hwActualSub);
+                      }
                     }
                   });
                 });
 
-                const gradedTotal = totalCorrect + totalIncorrect;
+                const gradedTotal = totalCorrect + totalIncorrect + totalUnsolved;
                 const accuracy = gradedTotal > 0 ? Math.round((totalCorrect / gradedTotal) * 100) : 0;
 
                 return (
                   <div style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
                     gap: '8px',
                     marginBottom: '16px'
                   }}>
@@ -1928,6 +1937,16 @@ export default function HomePage() {
                     }}>
                       <div style={{ fontSize: '11px', color: '#E57373', marginBottom: '2px', fontWeight: 'bold' }}>❌ 틀린 문제</div>
                       <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#EF5350' }}>{totalIncorrect}<span style={{ fontSize: '12px', fontWeight: 'normal', color: '#888' }}>개</span></div>
+                    </div>
+                    <div style={{
+                      backgroundColor: '#1E2028',
+                      border: '1px solid rgba(245, 158, 11, 0.35)',
+                      borderRadius: '12px',
+                      padding: '10px 8px',
+                      textAlign: 'center'
+                    }}>
+                      <div style={{ fontSize: '11px', color: '#FBBF24', marginBottom: '2px', fontWeight: 'bold' }}>⬜ 못 푼 문제</div>
+                      <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#F59E0B' }}>{totalUnsolved}<span style={{ fontSize: '12px', fontWeight: 'normal', color: '#888' }}>개</span></div>
                     </div>
                     <div style={{
                       backgroundColor: '#1E2028',
@@ -2097,6 +2116,25 @@ export default function HomePage() {
                                     }}>
                                       ❌ 틀림 {incorrectCount}개
                                     </span>
+                                    {(() => {
+                                      const exemptCnt = (test.submittedProblems || []).filter(p => p.status === 'exempt').length;
+                                      const actualSubCnt = (test.submittedProblems || []).filter(p => p.status !== 'exempt' && p.status !== 'unsubmitted').length;
+                                      const unsolvedCnt = Math.max(0, rawTotal - exemptCnt - actualSubCnt);
+                                      return unsolvedCnt > 0 ? (
+                                        <span style={{
+                                          backgroundColor: 'rgba(245, 158, 11, 0.15)',
+                                          color: '#FBBF24',
+                                          border: '1px solid rgba(245, 158, 11, 0.4)',
+                                          padding: '2px 6px',
+                                          borderRadius: '8px',
+                                          fontSize: '11.5px',
+                                          fontWeight: 'bold',
+                                          whiteSpace: 'nowrap'
+                                        }}>
+                                          ⬜ 미풀이 {unsolvedCnt}개
+                                        </span>
+                                      ) : null;
+                                    })()}
                                   </div>
                                   {rawTotal > 0 && (
                                     <span style={{ fontSize: '10.5px', color: '#78909C' }}>
