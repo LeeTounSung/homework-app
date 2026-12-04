@@ -90,9 +90,10 @@ export default function BulkPageUploadModal({
     const list = [];
     (hw.problemGroups || []).forEach(group => {
       (group.problems || []).forEach(num => {
-        const rawAns = Array.isArray(answersObj)
+        const compositeKey = `${group.groupId}:${num}`;
+        const rawAns = group?.answers?.[String(num)] ?? group?.answers?.[num] ?? (Array.isArray(answersObj)
           ? answersObj.find(a => a && parseInt(a.problemNumber || a.num, 10) === parseInt(num, 10))
-          : (answersObj[String(num)] ?? answersObj[num]);
+          : (answersObj[compositeKey] ?? answersObj[String(num)] ?? answersObj[num]));
         let correctAnswer = '';
         if (rawAns !== undefined && rawAns !== null) {
           correctAnswer = typeof rawAns === 'object'

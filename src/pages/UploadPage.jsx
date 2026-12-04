@@ -175,14 +175,19 @@ export default function UploadPage() {
       const activeGeminiKey = geminiApiKey || (aiConfig && aiConfig.geminiApiKey) || '';
       const activeOrKey = (aiConfig && aiConfig.openrouterApiKey) || '';
 
-      // Determine correct answer if registered for this problem
+      // Determine correct answer if registered for this problem (group-specific first)
       let correctAns = null;
-      if (hw?.answers) {
+      const curGrp = hw?.problemGroups?.find(g => g.groupId === groupId);
+      if (curGrp?.answers && (curGrp.answers[problemId] !== undefined || curGrp.answers[String(problemId)] !== undefined)) {
+        const rawG = curGrp.answers[problemId] ?? curGrp.answers[String(problemId)];
+        correctAns = (rawG && typeof rawG === 'object' && rawG.answer !== undefined) ? rawG.answer : rawG;
+      } else if (hw?.answers) {
         if (Array.isArray(hw.answers)) {
           const item = hw.answers.find(a => a && (a.problemNumber === Number(problemId) || a.problemNumber === problemId));
           correctAns = item ? (typeof item === 'object' && item.answer !== undefined ? item.answer : item) : null;
         } else if (typeof hw.answers === 'object') {
-          const raw = hw.answers[problemId] || hw.answers[String(problemId)];
+          const compositeKey = `${groupId}:${problemId}`;
+          const raw = hw.answers[compositeKey] ?? hw.answers[problemId] ?? hw.answers[String(problemId)];
           correctAns = (raw && typeof raw === 'object' && raw.answer !== undefined) ? raw.answer : raw;
         }
       }

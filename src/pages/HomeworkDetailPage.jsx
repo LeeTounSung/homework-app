@@ -82,6 +82,14 @@ export default function HomeworkDetailPage() {
   const hw = getHomeworkById(id);
 
   const registeredCount = useMemo(() => {
+    const groups = hw?.problemGroups || [];
+    const groupAnsCount = groups.reduce((acc, g) => {
+      if (g?.answers && typeof g.answers === 'object') {
+        return acc + Object.values(g.answers).filter(v => v !== null && v !== undefined && String(typeof v === 'object' ? v.answer ?? '' : v).trim() !== '').length;
+      }
+      return acc;
+    }, 0);
+    if (groupAnsCount > 0) return groupAnsCount;
     const ans = hw?.answers || hw?.answerKey;
     if (!ans) return 0;
     if (Array.isArray(ans)) {
@@ -95,7 +103,7 @@ export default function HomeworkDetailPage() {
       }).length;
     }
     return 0;
-  }, [hw?.answers, hw?.answerKey]);
+  }, [hw?.answers, hw?.answerKey, hw?.problemGroups]);
 
   useEffect(() => {
     if (hw && hw.isOnlineTest) {
@@ -212,6 +220,13 @@ export default function HomeworkDetailPage() {
     } else if (typeof ans === 'object' && ans !== null) {
       initial = { ...ans };
     }
+    (hw?.problemGroups || []).forEach(grp => {
+      if (grp?.answers && typeof grp.answers === 'object') {
+        Object.entries(grp.answers).forEach(([k, v]) => {
+          initial[`${grp.groupId}:${k}`] = (v && typeof v === 'object' && v.answer !== undefined) ? v.answer : v;
+        });
+      }
+    });
     setEditedAnswers(initial);
     setIsAnswerKeyModalOpen(true);
   };
@@ -312,17 +327,22 @@ export default function HomeworkDetailPage() {
         setBulkGradingProgress({ current: i + 1, total: toGrade.length });
         
         let label = '';
+        let matchedGroup = null;
         if (hw.problemGroups) {
-          const g = hw.problemGroups.find(grp => grp.groupId === p.groupId);
-          if (g) label = g.label;
+          matchedGroup = hw.problemGroups.find(grp => grp.groupId === p.groupId) || null;
+          if (matchedGroup) label = matchedGroup.label;
         }
 
         let correctAns = null;
-        if (Array.isArray(registeredAnswers)) {
+        const compositeKey = `${p.groupId}:${p.problemNumber}`;
+        if (matchedGroup?.answers && (matchedGroup.answers[p.problemNumber] !== undefined || matchedGroup.answers[String(p.problemNumber)] !== undefined)) {
+          const rawG = matchedGroup.answers[p.problemNumber] ?? matchedGroup.answers[String(p.problemNumber)];
+          correctAns = (rawG && typeof rawG === 'object' && rawG.answer !== undefined) ? rawG.answer : rawG;
+        } else if (Array.isArray(registeredAnswers)) {
           const item = registeredAnswers.find(a => a && (a.problemNumber === p.problemNumber || a.problemNumber === Number(p.problemNumber)));
           correctAns = item ? (typeof item === 'object' && item.answer !== undefined ? item.answer : item) : null;
         } else if (typeof registeredAnswers === 'object' && registeredAnswers !== null) {
-          const raw = registeredAnswers[p.problemNumber] !== undefined ? registeredAnswers[p.problemNumber] : registeredAnswers[String(p.problemNumber)];
+          const raw = registeredAnswers[compositeKey] ?? registeredAnswers[p.problemNumber] ?? registeredAnswers[String(p.problemNumber)];
           correctAns = (raw && typeof raw === 'object' && raw.answer !== undefined) ? raw.answer : raw;
         }
 
@@ -1251,10 +1271,13 @@ export default function HomeworkDetailPage() {
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     {grp.problems.map(num => {
-                      const val = editedAnswers[num] || '';
+                      const compositeKey = `${grp.groupId}:${num}`;
+                      const useComposite = problemGroups.length > 1 || editedAnswers[compositeKey] !== undefined;
+                      const ansKey = useComposite ? compositeKey : num;
+                      const val = String(editedAnswers[compositeKey] ?? editedAnswers[num] ?? '');
                       const isLatex = val.includes('\\') || val.includes('^') || val.includes('_') || val.includes('{') || (val.includes('/') && val.length > 2);
                       return (
-                        <div key={num} style={{ backgroundColor: '#262834', padding: '8px 12px', borderRadius: '8px', border: '1px solid #3E4254' }}>
+                        <div key={`${grp.groupId}_${num}`} style={{ backgroundColor: '#262834', padding: '8px 12px', borderRadius: '8px', border: '1px solid #3E4254' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                             <span style={{ fontSize: '14px', fontWeight: 'bold', width: '42px', color: '#81C784' }}>
                               {num}번:
@@ -1263,7 +1286,7 @@ export default function HomeworkDetailPage() {
                               type="text"
                               placeholder="정답 (객관식 1~5, 단답형, 또는 LaTeX 수식)"
                               value={val}
-                              onChange={(e) => setEditedAnswers({ ...editedAnswers, [num]: e.target.value })}
+                              onChange={(e) => setEditedAnswers({ ...editedAnswers, [ansKey]: e.target.value })}
                               style={{
                                 flex: 1,
                                 padding: '7px 10px',
