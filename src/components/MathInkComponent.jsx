@@ -215,7 +215,7 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
     const base64Img = tempCanvas.toDataURL('image/jpeg', 0.9);
 
     setIsRecognizing(true);
-    showMsg('⚡ Liquid d1.3-ultra가 손글씨 수식을 인식 중입니다...');
+    showMsg('⚡ 필기를 순수 LaTeX 수식으로 변환 중입니다...');
 
     try {
       const { extractStudentMathToLatex } = await import('../utils/gemini');

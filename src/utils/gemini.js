@@ -156,29 +156,46 @@ export const callOpenRouterGeminiVision = async (openrouterKey, prompt, base64Im
     });
   }
 
-  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${activeKey}`,
-      'Content-Type': 'application/json',
-      'HTTP-Referer': 'https://leetounsung.github.io/homework-app/',
-      'X-Title': 'Gemini 2.5 Flash-Lite Vision'
-    },
-    body: JSON.stringify({
-      model: 'google/gemini-2.5-flash-lite',
-      messages: [{ role: 'user', content: content }],
-      temperature: 0.1,
-      max_tokens: 1000
-    })
-  });
+  const visionModels = [
+    'google/gemini-3.5-flash-lite',
+    'qwen/qwen3-vl-30b-a3b-instruct',
+    'google/gemini-2.5-flash-lite'
+  ];
 
-  if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`OpenRouter Gemini Vision API 오류 (HTTP ${response.status}): ${errText}`);
+  let lastErr = null;
+  for (const modelId of visionModels) {
+    try {
+      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${activeKey}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': 'https://leetounsung.github.io/homework-app/',
+          'X-Title': 'Homework App Handwriting LaTeX OCR'
+        },
+        body: JSON.stringify({
+          model: modelId,
+          messages: [{ role: 'user', content: content }],
+          temperature: 0.0,
+          max_tokens: 1000
+        })
+      });
+
+      if (!response.ok) {
+        const errText = await response.text();
+        lastErr = new Error(`OpenRouter Vision API 오류 (${modelId}, HTTP ${response.status}): ${errText}`);
+        continue;
+      }
+
+      const data = await response.json();
+      const out = data.choices?.[0]?.message?.content || '';
+      if (out.trim()) return out;
+    } catch (e) {
+      lastErr = e;
+    }
   }
 
-  const data = await response.json();
-  return data.choices?.[0]?.message?.content || '';
+  throw lastErr || new Error('OpenRouter Vision OCR 호출에 실패했습니다.');
 };
 
 export const callGeminiAPI = async (apiKey, prompt, base64Image = null, mimeType = 'image/jpeg') => {
@@ -454,12 +471,13 @@ export const callGeminiVisionToLatex = async (imageInput, geminiKey = '', openro
   const activeGeminiKey = (geminiKey && geminiKey.trim()) || '';
   const activeOrKey = (openrouterKey && openrouterKey.trim()) || '';
 
-  const prompt = `당신은 초정밀 수학 수식 인식 비전 AI(Gemini)입니다.
-첨부된 학생의 손글씨 풀이/메모/수식 사진에서 학생이 적은 수학 수식, 숫자, 또는 최종 정답을 찾아 정확한 LaTeX 수식으로만 한 줄 출력하세요.
+  const prompt = `당신은 수학 손글씨를 그대로 LaTeX로 옮기는 순수 OCR 변환기입니다.
+[절대 금지] 문제를 직접 풀거나, 학생의 틀린 계산을 고치거나, 답을 추측하지 마세요!
+오직 이미지에 적힌 학생의 손글씨 수식/숫자/답안 **그대로**만 순수 LaTeX 한 줄로 전사하세요.
 규칙:
-1. 다른 설명, 인사말, 마크다운 코드블록(\`\`\`) 등은 일절 붙이지 마세요.
-2. 예시: 4, -12, \\frac{9}{4}, x^2 - 4x + 3, \\sqrt{3}, 5 등
-3. 오직 순수 LaTeX 수식 문자열만 한 줄로 출력하세요.`;
+1. 설명, 인사말, 마크다운 코드블록(\`\`\`), $ 기호는 일절 붙이지 마세요.
+2. 예시: 4, -12, \\frac{9}{4}, x^2 - 4x + 3, 2\\sqrt{3}, 4\\pi 등
+3. 학생이 틀린 식이나 틀린 숫자를 적었더라도 절대 수정하지 말고 적힌 그대로 LaTeX 문자열 한 줄만 출력하세요.`;
 
   // 1. Try Direct Google Gemini API first if a key is provided
   if (activeGeminiKey) {
@@ -608,21 +626,8 @@ export const callJevVisionToMath = async (imageInput, openrouterKey = '', correc
 export const extractStudentMathToLatex = async (geminiKey, imageInput, openrouterKey = '', options = {}) => {
   const activeOrKey = (openrouterKey && openrouterKey.trim()) || DEFAULT_OPENROUTER_KEY || '';
   const activeGeminiKey = (geminiKey && geminiKey.trim()) || '';
-  const correctAns = options?.correctAns || null;
 
-  // 1. PRIMARY: TypeSafe Jev-1.14 Vision via OpenRouter Decisions API
-  if (activeOrKey) {
-    try {
-      const jevResult = await callJevVisionToMath(imageInput, activeOrKey, correctAns);
-      if (jevResult) {
-        return jevResult;
-      }
-    } catch (jevErr) {
-      console.warn("TypeSafe Jev-1.14 필기 수식 인식 실패, 백업 엔진으로 진행:", jevErr);
-    }
-  }
-
-  // 2. Fallback to Gemini Vision for freeform LaTeX parsing
+  // 손글씨 → 순수 LaTeX OCR 직행 (google/gemini-3.5-flash-lite → qwen3-vl-30b-a3b-instruct, 문제 풀이 금지)
   return await callGeminiVisionToLatex(imageInput, activeGeminiKey, activeOrKey);
 };
 
@@ -1052,20 +1057,23 @@ export const extractWorkbookPageAnswers = async (aiConfig, pageBase64, expectedN
   const geminiKey = (aiConfig?.geminiApiKey && aiConfig.geminiApiKey.trim()) || '';
 
   const numListStr = expectedNumbers.length > 0 ? expectedNumbers.join(', ') : '사진 속 모든 번호';
-  const prompt = `당신은 수학 문제집 손글씨 답안 판독 전문가입니다.
-첨부된 문제집 페이지 사진에서 학생이 직접 풀고 적은 **문제 번호별 최종 답안**을 모두 찾아 추출하세요.
+  const prompt = `당신은 수학 문제집에서 **학생의 손글씨 답안만** LaTeX로 옮기는 순수 OCR 변환기입니다.
+[절대 금지 규칙]
+- 인쇄된 수학 문제를 직접 풀거나 계산하지 마세요!
+- 학생이 빈칸으로 둔 문제를 대신 풀어 채우지 마세요!
+- 학생이 틀린 답을 적었더라도 절대 고치지 말고, 학생이 손으로 적은 답 그대로만 LaTeX로 옮기세요!
 
-[이 숙제의 전체 문항 번호 목록]
+[이 숙제의 문항 번호 목록]
 ${numListStr}
 
-[추출 규칙]
-1. 사진에 실제로 보이고 학생이 풀거나 답을 표시한 문항만 추출하세요 (사진에 없거나 완전히 빈칸인 문항은 제외).
-2. 객관식 동그라미/체크(①~⑤)가 되어 있으면 "①", "②", "③", "④", "⑤" 또는 숫자 "1"~"5"로 표기하세요.
-3. 주관식/서술형 최종 답안은 분수(예: 3/4), 루트(예: 2√3), 파이(예: 4π), 음수/정수/수식 그대로 정확히 적으세요.
+[전사 규칙]
+1. 사진에 보이고 학생이 직접 손으로 답을 적거나 동그라미/체크한 문항만 추출하세요 (빈칸/미풀이 문항은 제외).
+2. 객관식 표시(①~⑤에 동그라미·체크)가 있으면 "①", "②", "③", "④", "⑤" 중 하나로 적으세요.
+3. 주관식/서술형 최종 손글씨 답안은 순수 LaTeX 수식으로만 적으세요 (예: "\\frac{3}{4}", "2\\sqrt{3}", "4\\pi", "-12").
 4. 반드시 아래 순수 JSON 형식으로만 응답하세요 (설명 문장 금지):
 {
   "answers": [
-    { "num": 1, "answer": "③", "work": "짧은 풀이 요약(1줄 이내)" }
+    { "num": 1, "answer": "\\frac{3}{4}", "work": "" }
   ]
 }`;
 
