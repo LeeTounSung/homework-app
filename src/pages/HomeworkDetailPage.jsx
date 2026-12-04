@@ -868,6 +868,14 @@ export default function HomeworkDetailPage() {
                           </span>
                         </>
                       )}
+                      {Math.max(0, totalQuestions - actualSubmittedCount) > 0 && (
+                        <>
+                          <span style={{ color: '#666' }}>|</span>
+                          <span style={{ color: '#FBBF24', fontWeight: 'bold' }}>
+                            ⬜ 미풀이: {Math.max(0, totalQuestions - actualSubmittedCount)}개
+                          </span>
+                        </>
+                      )}
                     </div>
                   ) : (
                     <span>💡 숙제를 제출한 후 [채점하기]를 누르면 채점됩니다.</span>
@@ -1045,11 +1053,15 @@ export default function HomeworkDetailPage() {
                     ) : (
                       <span>{problemNum}</span>
                     )}
-                    {style.label && (
+                    {style.label ? (
                       <span style={{ fontSize: '11px', marginTop: '2px', fontWeight: 'bold', color: style.labelColor || '#000' }}>
                         {style.label}
                       </span>
-                    )}
+                    ) : (status === 'unsubmitted' && actualSubmittedCount > 0) ? (
+                      <span style={{ fontSize: '10.5px', marginTop: '2px', fontWeight: '700', color: '#94A3B8' }}>
+                        ⬜ 미풀이
+                      </span>
+                    ) : null}
                     {status === 'submitted' && (
                       <div style={{ position: 'absolute', top: '4px', right: '4px', width: '8px', height: '8px', backgroundColor: '#3B82F6', borderRadius: '50%' }}></div>
                     )}

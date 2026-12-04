@@ -172,6 +172,20 @@ export default function BulkPageUploadModal({
   const correctCount = results ? results.filter(r => r.status === 'correct').length : 0;
   const incorrectCount = results ? results.filter(r => r.status === 'incorrect').length : 0;
   const indeterminateCount = results ? results.filter(r => r.status === 'indeterminate').length : 0;
+  const unsolvedNums = (() => {
+    if (!results) return [];
+    const gradedSet = new Set(results.map(r => parseInt(r.problemNumber, 10)));
+    const alreadySubmittedSet = new Set(
+      (hw.submittedProblems || [])
+        .filter(p => p && p.status && p.status !== 'unsubmitted')
+        .map(p => parseInt(p.problemNumber, 10))
+    );
+    const allNums = [];
+    (hw.problemGroups || []).forEach(g => {
+      (g.problems || []).forEach(n => allNums.push(parseInt(n, 10)));
+    });
+    return allNums.filter(n => !gradedSet.has(n) && !alreadySubmittedSet.has(n));
+  })();
   const prevSavedPhotos = Array.isArray(hw.workbookPagePhotos) ? hw.workbookPagePhotos : [];
 
   return (
@@ -386,13 +400,32 @@ export default function BulkPageUploadModal({
               </span>
             </div>
 
-            <div style={{ display: 'flex', gap: '12px', fontSize: '13px', fontWeight: '700', marginBottom: '12px' }}>
+            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '13px', fontWeight: '700', marginBottom: '12px' }}>
               <span style={{ color: '#34D399' }}>⭕ 맞음: {correctCount}개</span>
               <span style={{ color: '#F87171' }}>❌ 틀림: {incorrectCount}개</span>
               {indeterminateCount > 0 && (
                 <span style={{ color: '#FBBF24' }}>🔺 확인: {indeterminateCount}개</span>
               )}
+              {unsolvedNums.length > 0 && (
+                <span style={{ color: '#CBD5E1' }}>⬜ 미풀이: {unsolvedNums.length}개</span>
+              )}
             </div>
+
+            {unsolvedNums.length > 0 && (
+              <div style={{
+                marginBottom: '10px',
+                padding: '8px 10px',
+                borderRadius: '8px',
+                backgroundColor: 'rgba(148,163,184,0.12)',
+                border: '1px solid rgba(148,163,184,0.3)',
+                fontSize: '12px',
+                color: '#E2E8F0',
+                lineHeight: 1.5
+              }}>
+                <strong style={{ color: '#FBBF24' }}>⬜ 못 푼 문제 (미풀이):</strong>{' '}
+                {unsolvedNums.map(n => `${n}번`).join(', ')}
+              </div>
+            )}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '220px', overflowY: 'auto' }}>
               {results.map(r => (
