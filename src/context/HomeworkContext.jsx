@@ -1086,7 +1086,9 @@ export const HomeworkProvider = ({ children }) => {
     const currentWrongCount = currentItem.wrongCount || (currentItem.status === 'incorrect' ? 1 : 0);
 
     let statusToSet = 'incorrect';
-    if (gradeResult === true || gradeResult === 'correct') {
+    if (gradeResult === 'submitted') {
+      statusToSet = 'submitted';
+    } else if (gradeResult === true || gradeResult === 'correct') {
       statusToSet = 'correct';
     } else if (gradeResult === 'indeterminate' || gradeResult === 'unclear' || gradeResult === 'pending') {
       statusToSet = 'indeterminate';
@@ -1100,7 +1102,7 @@ export const HomeworkProvider = ({ children }) => {
       newWrongCount = currentWrongCount + 1;
     }
 
-    const newAttempts = currentAttempts + 1;
+    const newAttempts = statusToSet === 'submitted' ? currentAttempts : (currentAttempts + 1);
     const mergedStudentAnswer = (extraFields && extraFields.studentAnswer !== undefined && extraFields.studentAnswer !== '')
       ? extraFields.studentAnswer
       : currentItem.studentAnswer;
@@ -1109,26 +1111,31 @@ export const HomeworkProvider = ({ children }) => {
       : (isValidImageUrl(currentItem.imageUrl) ? currentItem.imageUrl : null);
 
     const existingHistory = Array.isArray(currentItem.history) ? currentItem.history : [];
-    const newHistoryEntry = {
-      attempt: newAttempts,
-      date: dateStr,
-      status: statusToSet,
-      wrongCount: newWrongCount,
-      imageUrl: mergedImageUrl,
-      studentAnswer: mergedStudentAnswer,
-      aiFeedback: aiFeedback !== null ? aiFeedback : currentItem.aiFeedback
-    };
+    const nextHistory = statusToSet === 'submitted'
+      ? existingHistory
+      : [...existingHistory, {
+          attempt: newAttempts,
+          date: dateStr,
+          status: statusToSet,
+          wrongCount: newWrongCount,
+          imageUrl: mergedImageUrl,
+          studentAnswer: mergedStudentAnswer,
+          aiFeedback: aiFeedback !== null ? aiFeedback : currentItem.aiFeedback
+        }];
 
     const updatedItem = {
       ...currentItem,
       studentAnswer: mergedStudentAnswer,
       imageUrl: mergedImageUrl,
+      submittedAt: statusToSet === 'submitted' ? dateStr : (currentItem.submittedAt || dateStr),
       status: statusToSet,
-      aiGrade: statusToSet === 'correct' ? '⭕ 정답' : (statusToSet === 'indeterminate' ? '🔺 확인' : '❌ 오답'),
+      aiGrade: statusToSet === 'submitted'
+        ? null
+        : (statusToSet === 'correct' ? '⭕ 정답' : (statusToSet === 'indeterminate' ? '🔺 확인' : '❌ 오답')),
       attempts: newAttempts,
       wrongCount: newWrongCount,
       aiFeedback: aiFeedback !== null ? aiFeedback : currentItem.aiFeedback,
-      history: [...existingHistory, newHistoryEntry],
+      history: nextHistory,
       hasBeenIncorrect: currentItem.hasBeenIncorrect || statusToSet === 'incorrect' || newWrongCount > 0
     };
 

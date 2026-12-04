@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { gradeWorkbookPagesWithD12Ultra } from '../utils/gemini';
+import { extractWorkbookPageAnswers } from '../utils/gemini';
 
 const compressPagePhoto = (file, maxDim = 1400, quality = 0.8) => {
   return new Promise((resolve, reject) => {
@@ -43,9 +43,9 @@ export default function BulkPageUploadModal({
   evaluateProblemsBatch
 }) {
   const [pages, setPages] = useState([]); // [{ id, dataUrl, name }]
-  const [isGrading, setIsGrading] = useState(false);
+  const [isRecognizing, setIsRecognizing] = useState(false);
   const [progressText, setProgressText] = useState('');
-  const [results, setResults] = useState(null); // array of graded results
+  const [extractedItems, setExtractedItems] = useState(null); // [{ groupId, problemNumber, studentAnswer }]
   const [errorMsg, setErrorMsg] = useState('');
   const [savedDone, setSavedDone] = useState(false);
 
@@ -69,7 +69,7 @@ export default function BulkPageUploadModal({
         });
       }
       setPages(prev => [...prev, ...compressed].slice(0, 10));
-      setResults(null);
+      setExtractedItems(null);
       setSavedDone(false);
     } catch (err) {
       setErrorMsg('사진을 불러오는 중 오류가 발생했습니다: ' + err.message);
@@ -80,76 +80,74 @@ export default function BulkPageUploadModal({
 
   const handleRemovePage = (id) => {
     setPages(prev => prev.filter(p => p.id !== id));
-    setResults(null);
+    setExtractedItems(null);
     setSavedDone(false);
   };
 
-  // 숙제의 전체 문항 목록 + 정답표 매핑 생성
   const buildProblemMetaList = () => {
-    const answersObj = hw.answers || hw.answerKey || {};
     const list = [];
     (hw.problemGroups || []).forEach(group => {
       (group.problems || []).forEach(num => {
-        const compositeKey = `${group.groupId}:${num}`;
-        const rawAns = group?.answers?.[String(num)] ?? group?.answers?.[num] ?? (Array.isArray(answersObj)
-          ? answersObj.find(a => a && parseInt(a.problemNumber || a.num, 10) === parseInt(num, 10))
-          : (answersObj[compositeKey] ?? answersObj[String(num)] ?? answersObj[num]));
-        let correctAnswer = '';
-        if (rawAns !== undefined && rawAns !== null) {
-          correctAnswer = typeof rawAns === 'object'
-            ? String(rawAns.answer ?? '').trim()
-            : String(rawAns).trim();
-        }
         list.push({
           groupId: group.groupId,
-          problemNumber: parseInt(num, 10),
-          correctAnswer
+          problemNumber: parseInt(num, 10)
         });
       });
     });
     return list;
   };
 
-  const handleStartGrade = async () => {
+  // 1단계: 자동필기 (사진 -> 번호별 순수 LaTeX 추출 후 각 문항 답칸에 일괄 입력)
+  const handleAutoRecognize = async () => {
     if (pages.length === 0) {
       setErrorMsg('먼저 문제집 사진을 1장 이상 올려주세요.');
       return;
     }
-    setIsGrading(true);
+    setIsRecognizing(true);
     setErrorMsg('');
-    setResults(null);
+    setExtractedItems(null);
     setSavedDone(false);
-    setProgressText('문제집 사진 분석 준비 중...');
 
     try {
       const metaList = buildProblemMetaList();
-      const { results: graded } = await gradeWorkbookPagesWithD12Ultra(
-        aiConfig,
-        pages.map(p => p.dataUrl),
-        metaList,
-        (prog) => setProgressText(prog.message || '채점 진행 중...')
-      );
+      const expectedNums = metaList.map(m => m.problemNumber);
+      const metaByNum = new Map(metaList.map(m => [m.problemNumber, m]));
 
-      if (!graded || graded.length === 0) {
+      const foundMap = new Map();
+      for (let i = 0; i < pages.length; i++) {
+        setProgressText(`${i + 1}/${pages.length}쪽 사진에서 손글씨 답안을 LaTeX로 변환 중...`);
+        const found = await extractWorkbookPageAnswers(aiConfig, pages[i].dataUrl, expectedNums);
+        found.forEach(item => {
+          if (metaByNum.has(item.num) && !foundMap.has(item.num)) {
+            foundMap.set(item.num, {
+              groupId: metaByNum.get(item.num).groupId,
+              problemNumber: item.num,
+              studentAnswer: item.answer
+            });
+          }
+        });
+      }
+
+      const list = Array.from(foundMap.values()).sort((a, b) => a.problemNumber - b.problemNumber);
+      if (list.length === 0) {
         setErrorMsg('사진에서 풀이가 적힌 문제 번호와 답안을 찾지 못했습니다. 번호와 답이 선명하게 보이도록 다시 찍어 올려주세요.');
-        setIsGrading(false);
+        setIsRecognizing(false);
+        setProgressText('');
         return;
       }
 
-      setResults(graded);
+      setExtractedItems(list);
+      setProgressText('인식된 LaTeX 답안을 각 문항에 일괄 입력 중...');
 
-      // 채점 결과를 즉시 숙제 문항별 제출 현황에 자동 반영
-      setProgressText('채점 결과를 숙제 현황에 저장 중...');
-      const batchEvaluations = graded.map(r => ({
-        groupId: r.groupId,
-        problemNumber: r.problemNumber,
-        gradeResult: r.status,
-        aiFeedback: r.aiFeedback,
-        studentAnswer: r.studentAnswer,
+      const batchSubmit = list.map(it => ({
+        groupId: it.groupId,
+        problemNumber: it.problemNumber,
+        gradeResult: 'submitted',
+        studentAnswer: it.studentAnswer,
+        aiFeedback: null,
         upsert: true
       }));
 
-      // 썸네일용 압축 사진도 숙제에 함께 기록 (선생님 확인용)
       const nowStr = new Date().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
       const workbookPagePhotos = pages.map((p, idx) => ({
         id: p.id,
@@ -158,23 +156,47 @@ export default function BulkPageUploadModal({
         dataUrl: p.dataUrl
       }));
 
-      await evaluateProblemsBatch(hw.id, batchEvaluations, { workbookPagePhotos });
+      await evaluateProblemsBatch(hw.id, batchSubmit, { workbookPagePhotos });
       setSavedDone(true);
     } catch (err) {
-      console.error('Bulk page upload & grading error:', err);
-      setErrorMsg(err.message || '채점 중 오류가 발생했습니다.');
+      console.error('Auto handwriting recognition error:', err);
+      setErrorMsg(err.message || '자동필기 변환 중 오류가 발생했습니다.');
     } finally {
-      setIsGrading(false);
+      setIsRecognizing(false);
       setProgressText('');
     }
   };
 
-  const correctCount = results ? results.filter(r => r.status === 'correct').length : 0;
-  const incorrectCount = results ? results.filter(r => r.status === 'incorrect').length : 0;
-  const indeterminateCount = results ? results.filter(r => r.status === 'indeterminate').length : 0;
+  // 인식된 LaTeX 답안을 학생이 직접 수정했을 때 다시 저장
+  const handleSaveEditedAnswers = async () => {
+    if (!extractedItems || extractedItems.length === 0) return;
+    setIsRecognizing(true);
+    setProgressText('수정한 답안을 반영 중...');
+    try {
+      const batchSubmit = extractedItems
+        .filter(it => String(it.studentAnswer || '').trim() !== '')
+        .map(it => ({
+          groupId: it.groupId,
+          problemNumber: it.problemNumber,
+          gradeResult: 'submitted',
+          studentAnswer: String(it.studentAnswer).trim(),
+          aiFeedback: null,
+          upsert: true
+        }));
+      await evaluateProblemsBatch(hw.id, batchSubmit);
+      setSavedDone(true);
+      onClose();
+    } catch (err) {
+      setErrorMsg(err.message || '답안 저장 중 오류가 발생했습니다.');
+    } finally {
+      setIsRecognizing(false);
+      setProgressText('');
+    }
+  };
+
   const unsolvedNums = (() => {
-    if (!results) return [];
-    const gradedSet = new Set(results.map(r => parseInt(r.problemNumber, 10)));
+    if (!extractedItems) return [];
+    const foundSet = new Set(extractedItems.map(r => parseInt(r.problemNumber, 10)));
     const alreadySubmittedSet = new Set(
       (hw.submittedProblems || [])
         .filter(p => p && p.status && p.status !== 'unsubmitted')
@@ -184,8 +206,9 @@ export default function BulkPageUploadModal({
     (hw.problemGroups || []).forEach(g => {
       (g.problems || []).forEach(n => allNums.push(parseInt(n, 10)));
     });
-    return allNums.filter(n => !gradedSet.has(n) && !alreadySubmittedSet.has(n));
+    return allNums.filter(n => !foundSet.has(n) && !alreadySubmittedSet.has(n));
   })();
+
   const prevSavedPhotos = Array.isArray(hw.workbookPagePhotos) ? hw.workbookPagePhotos : [];
 
   return (
@@ -200,7 +223,7 @@ export default function BulkPageUploadModal({
         justifyContent: 'center',
         padding: '16px'
       }}
-      onClick={() => !isGrading && onClose()}
+      onClick={() => !isRecognizing && onClose()}
     >
       <div
         onClick={e => e.stopPropagation()}
@@ -225,16 +248,16 @@ export default function BulkPageUploadModal({
               <span>문제집 페이지 한번에 올리기</span>
             </h3>
             <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#94A3B8' }}>
-              문제집에 푼 페이지를 찍어 올리면 <strong style={{ color: '#E2E8F0' }}>liquid/d1.3-ultra</strong>가 정답표와 비교해 한번에 채점합니다.
+              문제집 사진을 올리고 <strong style={{ color: '#E2E8F0' }}>자동필기</strong>를 누르면 번호별 LaTeX 답안이 자동 입력됩니다. 입력 후 바깥의 <strong style={{ color: '#C084FC' }}>[✍️ 채점하기]</strong>로 채점하세요!
             </p>
           </div>
           <button
             type="button"
-            disabled={isGrading}
+            disabled={isRecognizing}
             onClick={onClose}
             style={{
               background: 'none', border: 'none', color: '#94A3B8',
-              fontSize: '20px', cursor: isGrading ? 'not-allowed' : 'pointer', padding: '4px 8px'
+              fontSize: '20px', cursor: isRecognizing ? 'not-allowed' : 'pointer', padding: '4px 8px'
             }}
           >
             ✕
@@ -262,7 +285,7 @@ export default function BulkPageUploadModal({
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '14px' }}>
           <button
             type="button"
-            disabled={isGrading}
+            disabled={isRecognizing}
             onClick={() => cameraInputRef.current?.click()}
             style={{
               padding: '12px',
@@ -272,14 +295,14 @@ export default function BulkPageUploadModal({
               color: '#7DD3FC',
               fontWeight: '700',
               fontSize: '13.5px',
-              cursor: isGrading ? 'not-allowed' : 'pointer'
+              cursor: isRecognizing ? 'not-allowed' : 'pointer'
             }}
           >
             📷 카메라로 바로 찍기
           </button>
           <button
             type="button"
-            disabled={isGrading}
+            disabled={isRecognizing}
             onClick={() => galleryInputRef.current?.click()}
             style={{
               padding: '12px',
@@ -289,7 +312,7 @@ export default function BulkPageUploadModal({
               color: '#E2E8F0',
               fontWeight: '700',
               fontSize: '13.5px',
-              cursor: isGrading ? 'not-allowed' : 'pointer'
+              cursor: isRecognizing ? 'not-allowed' : 'pointer'
             }}
           >
             🖼️ 갤러리에서 여러 장 선택
@@ -313,7 +336,7 @@ export default function BulkPageUploadModal({
                   }}>
                     {idx + 1}쪽
                   </span>
-                  {!isGrading && (
+                  {!isRecognizing && (
                     <button
                       type="button"
                       onClick={() => handleRemovePage(p.id)}
@@ -333,36 +356,36 @@ export default function BulkPageUploadModal({
           </div>
         )}
 
-        {/* 모달 내부 전용 d1.3-ultra 채점하기 버튼 */}
+        {/* 자동필기 (순수 LaTeX 답안 일괄 입력) 버튼 */}
         <button
           type="button"
-          disabled={isGrading || pages.length === 0}
-          onClick={handleStartGrade}
+          disabled={isRecognizing || pages.length === 0}
+          onClick={handleAutoRecognize}
           style={{
             width: '100%',
             padding: '13px',
             borderRadius: '10px',
             border: 'none',
-            background: pages.length > 0 && !isGrading
-              ? 'linear-gradient(90deg, #0284C7, #6366F1)'
+            background: pages.length > 0 && !isRecognizing
+              ? 'linear-gradient(90deg, #0284C7, #2563EB)'
               : '#1E293B',
-            color: pages.length > 0 && !isGrading ? '#FFFFFF' : '#64748B',
+            color: pages.length > 0 && !isRecognizing ? '#FFFFFF' : '#64748B',
             fontWeight: '800',
             fontSize: '14.5px',
-            cursor: pages.length > 0 && !isGrading ? 'pointer' : 'not-allowed',
+            cursor: pages.length > 0 && !isRecognizing ? 'pointer' : 'not-allowed',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             gap: '8px'
           }}
         >
-          {isGrading ? (
+          {isRecognizing ? (
             <>
               <span className="spinner" style={{ width: '16px', height: '16px', border: '2px solid #fff', borderTop: '2px solid transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
-              <span>{progressText || '채점 진행 중...'}</span>
+              <span>{progressText || '자동필기 변환 중...'}</span>
             </>
           ) : (
-            <span>⚡ d1.3-ultra로 한번에 채점하기 ({pages.length}장)</span>
+            <span>✍️ 자동필기 ({pages.length}장 → LaTeX 답안 일괄 입력)</span>
           )}
         </button>
 
@@ -382,39 +405,40 @@ export default function BulkPageUploadModal({
           </div>
         )}
 
-        {/* 채점 결과 표시 */}
-        {results && results.length > 0 && (
+        {/* 자동필기 인식 결과 (수정 가능 + 바깥 [채점하기] 안내) */}
+        {extractedItems && extractedItems.length > 0 && (
           <div style={{
             marginTop: '16px',
             padding: '14px',
             borderRadius: '12px',
             backgroundColor: '#0F172A',
-            border: '1px solid rgba(16, 185, 129, 0.4)'
+            border: '1px solid rgba(56, 189, 248, 0.4)'
           }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
-              <div style={{ fontSize: '14px', fontWeight: '800', color: '#F8FAFC' }}>
-                ✅ 채점 완료 {savedDone ? '(숙제 현황에 자동 반영됨)' : ''}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+              <div style={{ fontSize: '14px', fontWeight: '800', color: '#34D399' }}>
+                ✅ {extractedItems.length}문항 LaTeX 답안 입력 완료!
               </div>
-              <span style={{ fontSize: '11px', color: '#38BDF8', fontWeight: '700' }}>
-                엔진: liquid/d1.3-ultra
+              <span style={{ fontSize: '11px', color: '#94A3B8' }}>
+                오인식된 답은 아래에서 바로 수정 가능
               </span>
             </div>
 
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '13px', fontWeight: '700', marginBottom: '12px' }}>
-              <span style={{ color: '#34D399' }}>⭕ 맞음: {correctCount}개</span>
-              <span style={{ color: '#F87171' }}>❌ 틀림: {incorrectCount}개</span>
-              {indeterminateCount > 0 && (
-                <span style={{ color: '#FBBF24' }}>🔺 확인: {indeterminateCount}개</span>
-              )}
-              {unsolvedNums.length > 0 && (
-                <span style={{ color: '#CBD5E1' }}>⬜ 미풀이: {unsolvedNums.length}개</span>
-              )}
+            <div style={{
+              marginBottom: '10px',
+              padding: '8px 10px',
+              borderRadius: '8px',
+              backgroundColor: 'rgba(139,92,246,0.16)',
+              border: '1px solid rgba(139,92,246,0.4)',
+              fontSize: '12px',
+              color: '#DDD6FE'
+            }}>
+              💡 이제 창을 닫고 숙제 상세 화면의 보라색 <strong>[✍️ 채점하기]</strong>를 누르면 <strong>liquid/d1.3-ultra</strong>가 정답표와 비교해 한 번에 채점합니다!
             </div>
 
             {unsolvedNums.length > 0 && (
               <div style={{
                 marginBottom: '10px',
-                padding: '10px 12px',
+                padding: '9px 11px',
                 borderRadius: '8px',
                 backgroundColor: 'rgba(245,158,11,0.12)',
                 border: '1px solid rgba(245,158,11,0.35)',
@@ -423,12 +447,12 @@ export default function BulkPageUploadModal({
                 lineHeight: 1.5
               }}>
                 <div>
-                  <strong style={{ color: '#FBBF24' }}>⬜ 못 푼 문제 (미풀이):</strong>{' '}
+                  <strong style={{ color: '#FBBF24' }}>⬜ 못 푼 문제 (미풀이 {unsolvedNums.length}개):</strong>{' '}
                   {unsolvedNums.map(n => `${n}번`).join(', ')}
                 </div>
                 <button
                   type="button"
-                  disabled={isGrading}
+                  disabled={isRecognizing}
                   onClick={async () => {
                     const metaList = buildProblemMetaList();
                     const metaMap = new Map(metaList.map(m => [m.problemNumber, m]));
@@ -452,13 +476,13 @@ export default function BulkPageUploadModal({
                     }
                   }}
                   style={{
-                    marginTop: '8px',
-                    padding: '6px 12px',
+                    marginTop: '7px',
+                    padding: '5px 10px',
                     borderRadius: '7px',
                     border: '1px solid rgba(239,68,68,0.5)',
                     backgroundColor: 'rgba(239,68,68,0.18)',
                     color: '#FCA5A5',
-                    fontSize: '12px',
+                    fontSize: '11.5px',
                     fontWeight: '700',
                     cursor: 'pointer'
                   }}
@@ -469,42 +493,63 @@ export default function BulkPageUploadModal({
             )}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '220px', overflowY: 'auto' }}>
-              {results.map(r => (
+              {extractedItems.map((item, idx) => (
                 <div
-                  key={r.problemNumber}
+                  key={item.problemNumber}
                   style={{
                     display: 'flex',
-                    justifyContent: 'space-between',
                     alignItems: 'center',
-                    gap: '8px',
-                    padding: '8px 10px',
+                    gap: '10px',
+                    padding: '7px 10px',
                     borderRadius: '8px',
                     backgroundColor: '#141927',
-                    border: r.status === 'correct'
-                      ? '1px solid rgba(16,185,129,0.35)'
-                      : r.status === 'incorrect'
-                        ? '1px solid rgba(239,68,68,0.35)'
-                        : '1px solid rgba(245,158,11,0.35)',
+                    border: '1px solid #263047',
                     fontSize: '12.5px'
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                    <span style={{ fontWeight: '800', color: '#FFFFFF', minWidth: '34px' }}>{r.problemNumber}번</span>
-                    <span style={{ color: '#CBD5E1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      학생답: <strong style={{ color: '#FFFFFF' }}>{r.studentAnswer}</strong>
-                      {r.correctAnswer ? ` / 정답: ${r.correctAnswer}` : ''}
-                    </span>
-                  </div>
-                  <span style={{
-                    fontWeight: '800',
-                    whiteSpace: 'nowrap',
-                    color: r.status === 'correct' ? '#34D399' : r.status === 'incorrect' ? '#F87171' : '#FBBF24'
-                  }}>
-                    {r.status === 'correct' ? '⭕ 맞음' : r.status === 'incorrect' ? '❌ 틀림' : '🔺 확인'}
-                  </span>
+                  <span style={{ fontWeight: '800', color: '#38BDF8', minWidth: '38px' }}>{item.problemNumber}번</span>
+                  <input
+                    type="text"
+                    value={item.studentAnswer}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setExtractedItems(prev => prev.map((it, i) => i === idx ? { ...it, studentAnswer: val } : it));
+                      setSavedDone(false);
+                    }}
+                    style={{
+                      flex: 1,
+                      padding: '5px 8px',
+                      borderRadius: '6px',
+                      border: '1px solid #334155',
+                      backgroundColor: '#0F172A',
+                      color: '#FFFFFF',
+                      fontFamily: 'monospace',
+                      fontSize: '13px'
+                    }}
+                  />
                 </div>
               ))}
             </div>
+
+            <button
+              type="button"
+              disabled={isRecognizing}
+              onClick={handleSaveEditedAnswers}
+              style={{
+                width: '100%',
+                marginTop: '12px',
+                padding: '10px',
+                borderRadius: '9px',
+                border: 'none',
+                backgroundColor: '#10B981',
+                color: '#FFFFFF',
+                fontWeight: '800',
+                fontSize: '13.5px',
+                cursor: 'pointer'
+              }}
+            >
+              {savedDone ? '✅ 입력 완료 · 창 닫고 [✍️ 채점하기] 누르기' : '💾 수정한 답안 저장 후 닫기'}
+            </button>
           </div>
         )}
 
