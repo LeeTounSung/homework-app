@@ -120,7 +120,7 @@ export default function SettingsModal({ isOpen, onClose }) {
             <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', color: '#eee', fontWeight: 'bold' }}>
               🤖 기본 사용할 AI 엔진 선택
             </label>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
               <button 
                 type="button"
                 onClick={() => setTempProvider('jev')}
@@ -140,26 +140,6 @@ export default function SettingsModal({ isOpen, onClose }) {
                 }}
               >
                 ⚡ Liquid d1.3-ultra
-              </button>
-              <button 
-                type="button"
-                onClick={() => setTempProvider('musespark')}
-                style={{
-                  padding: '10px 8px',
-                  borderRadius: '8px',
-                  border: tempProvider === 'musespark' ? '2px solid #0084FF' : '1px solid #555',
-                  backgroundColor: tempProvider === 'musespark' ? 'rgba(0, 132, 255, 0.25)' : '#2A2B36',
-                  color: tempProvider === 'musespark' ? '#60a5fa' : '#aaa',
-                  fontWeight: tempProvider === 'musespark' ? 'bold' : 'normal',
-                  cursor: 'pointer',
-                  fontSize: '12px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '4px'
-                }}
-              >
-                ⚡ Meta Muse Spark 1.3
               </button>
               <button 
                 type="button"
@@ -201,75 +181,6 @@ export default function SettingsModal({ isOpen, onClose }) {
               >
                 Google Gemini
               </button>
-            </div>
-          </div>
-
-          {/* Meta Muse Spark 1.3 Settings Card */}
-          <div style={{ 
-            padding: '14px', 
-            borderRadius: '10px', 
-            backgroundColor: tempProvider === 'musespark' ? 'rgba(0, 132, 255, 0.12)' : '#252630',
-            border: tempProvider === 'musespark' ? '1.5px solid #0084FF' : '1px solid #444',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <label style={{ fontSize: '13px', color: '#60a5fa', fontWeight: 'bold' }}>
-                ⚡ Meta Muse Spark 1.3 (Contributor)
-              </label>
-              <span style={{ fontSize: '11px', color: '#93c5fd', backgroundColor: 'rgba(0, 132, 255, 0.2)', padding: '2px 8px', borderRadius: '10px', fontWeight: 'bold', border: '1px solid #0084FF' }}>
-                Meta AI Cloud (MSL)
-              </span>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', marginBottom: '5px', fontSize: '12px', color: '#60a5fa', fontWeight: 'bold' }}>
-                Meta Model API Key (META_API_KEY)
-              </label>
-              <div style={{ display: 'flex', gap: '6px' }}>
-                <input 
-                  type={showMetaKey ? 'text' : 'password'} 
-                  value={tempMusesparkKey} 
-                  onChange={(e) => setTempMusesparkKey(e.target.value)}
-                  className="modal-input"
-                  style={{ flex: 1, fontFamily: 'monospace', fontSize: '12px' }}
-                  placeholder="LLM_... 형식의 Meta API Key"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowMetaKey(!showMetaKey)}
-                  style={{
-                    padding: '0 10px',
-                    borderRadius: '8px',
-                    backgroundColor: '#333',
-                    color: '#fff',
-                    border: '1px solid #555',
-                    cursor: 'pointer',
-                    fontSize: '12px'
-                  }}
-                  title={showMetaKey ? '키 숨기기' : '키 보기'}
-                >
-                  {showMetaKey ? '🙈' : '👁️'}
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', marginBottom: '5px', fontSize: '11px', color: '#aaa' }}>
-                모델명 (기본: muse-spark-1.3-contributor)
-              </label>
-              <input 
-                type="text" 
-                value={tempMusesparkModel} 
-                onChange={(e) => setTempMusesparkModel(e.target.value)}
-                className="modal-input"
-                placeholder="muse-spark-1.3-contributor"
-              />
-            </div>
-
-            <div style={{ fontSize: '11px', color: '#9ca3af', lineHeight: '1.4' }}>
-              * Meta Superintelligence Labs(MSL)의 Muse Spark 1.3 Contributor 추론 API(<code>https://api.meta.ai/v1/chat/completions</code>)를 활용하여 정답표 대비 주관식/서술형 LaTeX 동치 판정 및 손글씨 비전 채점을 수행합니다.
             </div>
           </div>
 
