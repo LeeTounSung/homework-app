@@ -1077,12 +1077,21 @@ ${numListStr}
 }`;
 
   let rawText = '';
-  if (openrouterKey) {
+  if (geminiKey) {
+    try {
+      rawText = await callGeminiAPI(geminiKey, prompt, pageBase64, 'image/jpeg');
+    } catch (directErr) {
+      console.warn('Direct Google Gemini API failed, falling back to OpenRouter Vision:', directErr);
+      if (openrouterKey) {
+        rawText = await callOpenRouterGeminiVision(openrouterKey, prompt, pageBase64, 'image/jpeg');
+      } else {
+        throw directErr;
+      }
+    }
+  } else if (openrouterKey) {
     rawText = await callOpenRouterGeminiVision(openrouterKey, prompt, pageBase64, 'image/jpeg');
-  } else if (geminiKey) {
-    rawText = await callGeminiAPI(geminiKey, prompt, pageBase64, 'image/jpeg');
   } else {
-    throw new Error('사진 판독을 위해 OpenRouter 또는 Gemini API 키가 필요합니다. 관리자 설정에서 API 키를 등록해주세요.');
+    throw new Error('사진 판독을 위해 Google Gemini 또는 OpenRouter API 키가 필요합니다. 관리자 설정에서 API 키를 등록해주세요.');
   }
 
   const cleaned = String(rawText || '').replace(/```json/gi, '').replace(/```/g, '').trim();
