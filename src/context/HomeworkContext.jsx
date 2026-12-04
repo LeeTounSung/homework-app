@@ -17,6 +17,17 @@ const SYSTEM_ACCOUNT_NAMES = new Set(['전체', '공통', '원장샘', 'mathkore
 const REGISTERED_STUDENTS_KEY = 'homework_app_registered_students_v1';
 const REMOVED_STUDENTS_KEY = 'homework_app_removed_students_v1';
 const CLEAN_RESET_FLAG = 'homework_app_clean_reset_20261110';
+const DEPRECATED_HOMEWORK_IDS = new Set(['1796360401001', '1796360401002', '1796360401003']);
+
+const stripDeprecatedHomeworks = (sections) => {
+  if (!Array.isArray(sections)) return [];
+  return sections
+    .map(sec => ({
+      ...sec,
+      homeworks: (sec.homeworks || []).filter(hw => !DEPRECATED_HOMEWORK_IDS.has(String(hw?.id)))
+    }))
+    .filter(sec => sec.homeworks.length > 0);
+};
 
 const runCleanStudentResetOnce = () => {
   if (typeof window === 'undefined') return;
@@ -76,7 +87,7 @@ export const HomeworkProvider = ({ children }) => {
     try {
       const cached = localStorage.getItem('cachedHomeworkData');
       if (cached) {
-        const parsed = JSON.parse(cached);
+        const parsed = stripDeprecatedHomeworks(JSON.parse(cached));
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
     } catch (e) {}
@@ -586,39 +597,50 @@ export const HomeworkProvider = ({ children }) => {
               setData([]);
               setIsLoading(false);
             } else {
-              let mergedData = publicData;
+              let mergedData = stripDeprecatedHomeworks(publicData);
               if (localCache) {
-                // 로컬 캐시의 풀이 및 채점 상태를 최우선 보존(Smart Merge)하여 새로고침 시 초기화 원천 차단
-                const localHwIds = new Set();
-                localCache.forEach(sec => sec.homeworks?.forEach(h => localHwIds.add(String(h.id))));
+                const cleanedLocalCache = stripDeprecatedHomeworks(localCache);
+                const pubHwIds = new Set();
+                mergedData.forEach(sec => sec.homeworks?.forEach(h => pubHwIds.add(String(h.id))));
 
-                mergedData = localCache.map(sec => {
-                  const pubSec = publicData.find(ps => ps.date === sec.date);
-                  if (!pubSec) return sec;
-                  return {
-                    ...sec,
-                    homeworks: sec.homeworks.map(hw => {
-                      const pubHw = pubSec.homeworks?.find(ph => String(ph.id) === String(hw.id));
-                      if (!pubHw) return hw;
-                      const localSubmitted = hw.submittedProblems || [];
-                      return {
-                        ...pubHw,
-                        ...hw,
-                        submittedProblems: localSubmitted.length > 0 ? localSubmitted : (pubHw.submittedProblems || [])
-                      };
-                    })
-                  };
-                });
+                // 로컬 캐시의 풀이 및 채점 상태를 최우선 보존(Smart Merge)하되,
+                // publicData에서 삭제되었고 제출 기록이 없는 구버전 카드는 자동 정리
+                const localHwIds = new Set();
+                mergedData = cleanedLocalCache
+                  .map(sec => {
+                    const pubSec = publicData.find(ps => ps.date === sec.date);
+                    const nextHomeworks = (sec.homeworks || [])
+                      .filter(hw => {
+                        const idStr = String(hw.id);
+                        if (DEPRECATED_HOMEWORK_IDS.has(idStr)) return false;
+                        const hasSubmissions = Array.isArray(hw.submittedProblems) && hw.submittedProblems.length > 0;
+                        return pubHwIds.has(idStr) || hasSubmissions;
+                      })
+                      .map(hw => {
+                        localHwIds.add(String(hw.id));
+                        const pubHw = pubSec?.homeworks?.find(ph => String(ph.id) === String(hw.id));
+                        if (!pubHw) return hw;
+                        const localSubmitted = hw.submittedProblems || [];
+                        return {
+                          ...hw,
+                          ...pubHw,
+                          submittedProblems: localSubmitted.length > 0 ? localSubmitted : (pubHw.submittedProblems || []),
+                          evaluation: hw.evaluation !== undefined && hw.evaluation !== null ? hw.evaluation : pubHw.evaluation
+                        };
+                      });
+                    return { ...sec, homeworks: nextHomeworks };
+                  })
+                  .filter(sec => sec.homeworks.length > 0);
 
                 // publicData에 신규 배포된 과제가 있다면 추가
                 publicData.forEach(pubSec => {
                   const existingSec = mergedData.find(ms => ms.date === pubSec.date);
                   if (!existingSec) {
-                    mergedData.push(pubSec);
+                    mergedData.unshift(pubSec);
                   } else {
                     pubSec.homeworks?.forEach(pubHw => {
                       if (!localHwIds.has(String(pubHw.id))) {
-                        existingSec.homeworks.push(pubHw);
+                        existingSec.homeworks.unshift(pubHw);
                         localHwIds.add(String(pubHw.id));
                       }
                     });
