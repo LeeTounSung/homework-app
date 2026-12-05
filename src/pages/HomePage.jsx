@@ -397,6 +397,8 @@ export default function HomePage() {
   const [schoolTitle, setSchoolTitle] = useState('');
   const [schoolSubject, setSchoolSubject] = useState('공통수학1');
   const [schoolCategory, setSchoolCategory] = useState('📄 프린트/유인물');
+  const [schoolTargetStudents, setSchoolTargetStudents] = useState('');
+  const [schoolPdfUrl, setSchoolPdfUrl] = useState('');
   const [schoolImage, setSchoolImage] = useState(null);
   const [schoolMemo, setSchoolMemo] = useState('');
   const [isSavingSchool, setIsSavingSchool] = useState(false);
@@ -456,12 +458,16 @@ export default function HomePage() {
       const now = new Date();
       const dateStr = `${now.getFullYear()}. ${(now.getMonth() + 1).toString().padStart(2, '0')}. ${now.getDate().toString().padStart(2, '0')} ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
       
+      const targetOwner = isAdmin
+        ? (schoolTargetStudents.trim() || '공통')
+        : (currentUser || '공통');
       const newMaterial = {
         id: Date.now(),
-        studentName: currentUser && currentUser !== 'mathkorea' ? currentUser : '원장샘',
+        studentName: targetOwner,
         title: schoolTitle.trim(),
         subject: schoolSubject,
         category: schoolCategory,
+        pdfUrl: schoolPdfUrl.trim(),
         imageUrl: schoolImage || '',
         memo: schoolMemo.trim(),
         createdAt: dateStr
@@ -487,6 +493,8 @@ export default function HomePage() {
       }).catch(() => {});
       setIsSchoolModalOpen(false);
       setSchoolTitle('');
+      setSchoolTargetStudents('');
+      setSchoolPdfUrl('');
       setSchoolImage(null);
       setSchoolMemo('');
       alert('학교 자료가 성공적으로 등록되었습니다!');
@@ -522,9 +530,12 @@ export default function HomePage() {
   const filteredSchoolMaterials = schoolMaterials.filter(item => {
     const matchesCategory = schoolCategoryFilter === '전체' || item.category === schoolCategoryFilter;
     if (!matchesCategory) return false;
-    if (!currentUser || isAdmin) return true;
-    if (!item.studentName || item.studentName === '원장샘') return true;
-    return item.studentName === currentUser || currentUser.includes(item.studentName);
+    if (isAdmin) return true;
+    const rawTarget = String(item.studentName || '').trim();
+    if (!rawTarget || rawTarget === '공통' || rawTarget === '전체' || rawTarget === '원장샘') return true;
+    if (!currentUser) return false;
+    const targets = rawTarget.split(/[,，、]+/).map(s => s.trim()).filter(Boolean);
+    return targets.includes(currentUser.trim());
   });
 
   const compressSelfStudyImage = (file) => {
@@ -2720,11 +2731,7 @@ export default function HomePage() {
 
                       {/* 1줄 리스트 행 */}
                       {visibleSchoolRows.map((item, idx) => {
-                        const rawPdf = (item.pdfUrl || '').trim();
-                        const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '') + '/';
-                        const pdfHref = rawPdf
-                          ? ((rawPdf.startsWith('http://') || rawPdf.startsWith('https://')) ? rawPdf : `${base}${rawPdf.replace(/^\/+/, '')}`)
-                          : '';
+                        const { viewHref: pdfHref, downloadHref: pdfDownloadHref, isDrive: isSchoolDrive } = resolveArchiveDriveLinks(item.pdfUrl);
                         return (
                           <div
                             key={item.id || idx}
@@ -2804,8 +2811,10 @@ export default function HomePage() {
                                     📄 보기
                                   </a>
                                   <a
-                                    href={pdfHref}
-                                    download={item.downloadName || true}
+                                    href={pdfDownloadHref || pdfHref}
+                                    target={isSchoolDrive ? '_blank' : undefined}
+                                    rel={isSchoolDrive ? 'noopener noreferrer' : undefined}
+                                    download={!isSchoolDrive ? (item.downloadName || true) : undefined}
                                     style={{
                                       padding: '5px 10px',
                                       borderRadius: '6px',
@@ -4102,6 +4111,42 @@ export default function HomePage() {
                   style={{
                     width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #374151',
                     backgroundColor: '#111319', color: '#FFFFFF', fontSize: '13.5px', boxSizing: 'border-box'
+                  }}
+                />
+              </div>
+
+              {/* 운영자 전용: 공개 대상 (본인+운영자 전용 / 쉼표로 다중 학생 지정) */}
+              {isAdmin && (
+                <div style={{ marginBottom: '14px' }}>
+                  <label style={{ display: 'block', color: '#FBBF24', fontSize: '12.5px', fontWeight: 'bold', marginBottom: '6px' }}>
+                    공개 대상 학생 (비우면 전체 공통 / 이름 입력 시 해당 학생·운영자만 열람)
+                  </label>
+                  <input
+                    type="text"
+                    value={schoolTargetStudents}
+                    onChange={(e) => setSchoolTargetStudents(e.target.value)}
+                    placeholder="비우면 공통 · 예: 강백 또는 이윤성, 이지성"
+                    style={{
+                      width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid rgba(245,158,11,0.45)',
+                      backgroundColor: '#111319', color: '#FFFFFF', fontSize: '13px', boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* 구글 드라이브 / PDF 링크 (선택) */}
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', color: '#93C5FD', fontSize: '12.5px', fontWeight: 'bold', marginBottom: '6px' }}>
+                  구글 드라이브 / PDF 링크 (선택)
+                </label>
+                <input
+                  type="text"
+                  value={schoolPdfUrl}
+                  onChange={(e) => setSchoolPdfUrl(e.target.value)}
+                  placeholder="https://drive.google.com/file/d/.../view?usp=sharing"
+                  style={{
+                    width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #374151',
+                    backgroundColor: '#111319', color: '#FFFFFF', fontSize: '13px', boxSizing: 'border-box'
                   }}
                 />
               </div>
