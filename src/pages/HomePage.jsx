@@ -238,21 +238,40 @@ export default function HomePage() {
   const [mathArchiveSubjectFilter, setMathArchiveSubjectFilter] = useState('전체');
   const [mathArchiveUnitFilter, setMathArchiveUnitFilter] = useState('전체');
   const [mathArchiveLevelFilter, setMathArchiveLevelFilter] = useState('전체');
+  const [mathArchiveGradeFilter, setMathArchiveGradeFilter] = useState('전체');
   const [showAddArchiveForm, setShowAddArchiveForm] = useState(false);
   const [newArchiveTitle, setNewArchiveTitle] = useState('');
   const [newArchiveUrl, setNewArchiveUrl] = useState('');
   const [newArchiveSubject, setNewArchiveSubject] = useState('공통수학1');
   const [newArchiveUnit, setNewArchiveUnit] = useState('전범위');
   const [newArchiveLevel, setNewArchiveLevel] = useState('공통 교재');
+  const [newArchiveGrade, setNewArchiveGrade] = useState('');
   const [newArchiveMemo, setNewArchiveMemo] = useState('');
   const [newArchiveTargets, setNewArchiveTargets] = useState('');
 
   const ARCHIVE_SYNC_URL = 'https://script.google.com/macros/s/AKfycbw90fn1whMmrQ9OVzWHstdkUqXlSZXuUV355AoJ7F3PhWy2FkyMHquqPI2TbfB3347f/exec';
 
+  const extractArchiveGrade = (item) => {
+    const explicit = String(item?.grade || '').trim();
+    if (explicit && explicit !== '전체') return explicit;
+    if (item?.memo) {
+      const m = String(item.memo).match(/학년\s*:\s*([^\n|]+)/);
+      if (m && m[1] && m[1].trim() !== '전체') return m[1].trim();
+    }
+    const text = `${item?.title || ''} ${item?.subject || ''}`;
+    if (/중1|중학교\s*1학년/.test(text)) return '중1';
+    if (/중2|중학교\s*2학년/.test(text)) return '중2';
+    if (/중3|중학교\s*3학년/.test(text)) return '중3';
+    if (/고1|1학년|공통수학/.test(text)) return '고1';
+    if (/고2|2학년|대수|미적분1|수학\s*Ⅰ|수학\s*Ⅱ|수학1|수학2/.test(text)) return '고2';
+    if (/고3|3학년|수능|미적분2|확률과\s*통계|기하/.test(text)) return '고3';
+    return '';
+  };
+
   const extractArchiveTargets = (item) => {
     let raw = String(item?.student || '').trim();
     if (!raw && item?.memo) {
-      const m = String(item.memo).match(/^대상\s*:\s*([^\n|]+)/);
+      const m = String(item.memo).match(/대상\s*:\s*([^\n|]+)/);
       if (m && m[1]) raw = m[1].trim();
     }
     if (!raw || raw === '전체' || raw === '공통') return [];
@@ -345,13 +364,17 @@ export default function HomePage() {
       return;
     }
     const targetStr = newArchiveTargets.trim();
+    const gradeStr = newArchiveGrade.trim();
     const rawMemo = newArchiveMemo.trim();
-    const encodedMemo = targetStr
-      ? (rawMemo ? `대상:${targetStr} | ${rawMemo}` : `대상:${targetStr}`)
-      : rawMemo;
+    const metaParts = [];
+    if (targetStr) metaParts.push(`대상:${targetStr}`);
+    if (gradeStr) metaParts.push(`학년:${gradeStr}`);
+    if (rawMemo) metaParts.push(rawMemo);
+    const encodedMemo = metaParts.join(' | ');
     const newItem = {
       id: `arc-${Date.now()}`,
       student: targetStr || '공통',
+      grade: gradeStr || '',
       subject: newArchiveSubject,
       unit: newArchiveUnit.trim() || '전범위',
       level: newArchiveLevel,
@@ -375,6 +398,7 @@ export default function HomePage() {
     setNewArchiveUrl('');
     setNewArchiveMemo('');
     setNewArchiveTargets('');
+    setNewArchiveGrade('');
     setShowAddArchiveForm(false);
   };
 
@@ -2882,11 +2906,13 @@ export default function HomePage() {
               ? ['전체', '중간고사', '기말고사', '전범위']
               : ['전체', ...(curriculumUnits[mathArchiveSubjectFilter] || [])];
             const levelList = ['전체', '초급', '중급', '고급', '학교 기출', '공통 교재'];
+            const gradeList = ['전체', '고1', '고2', '고3', '중3', '중2', '중1'];
             const q = mathArchiveSearch.trim().toLowerCase();
 
             const visibleArchiveBase = mathArchiveItems.filter(isArchiveVisibleToUser);
             const archiveItems = visibleArchiveBase.filter(item => {
               if (mathArchiveSubjectFilter !== '전체' && item.subject !== mathArchiveSubjectFilter) return false;
+              if (mathArchiveGradeFilter !== '전체' && extractArchiveGrade(item) !== mathArchiveGradeFilter) return false;
               if (mathArchiveUnitFilter !== '전체' && (item.unit || '') !== mathArchiveUnitFilter) return false;
               const itemLevel = item.level || item.category || '';
               if (mathArchiveLevelFilter !== '전체' && !itemLevel.includes(mathArchiveLevelFilter)) return false;
@@ -3033,6 +3059,19 @@ export default function HomePage() {
                       />
                     </div>
                     <div>
+                      <label style={{ display: 'block', fontSize: '11.5px', color: '#94A3B8', marginBottom: '4px' }}>학년 (기출 분류용)</label>
+                      <select
+                        value={newArchiveGrade}
+                        onChange={e => setNewArchiveGrade(e.target.value)}
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: '8px', border: '1px solid #334155', backgroundColor: '#0F172A', color: '#F8FAFC', fontSize: '13px' }}
+                      >
+                        <option value="">자동 감지</option>
+                        {gradeList.filter(g => g !== '전체').map(g => (
+                          <option key={g} value={g}>{g}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
                       <label style={{ display: 'block', fontSize: '11.5px', color: '#94A3B8', marginBottom: '4px' }}>구분</label>
                       <select
                         value={newArchiveLevel}
@@ -3096,6 +3135,42 @@ export default function HomePage() {
                           <span style={{ fontSize: '10.5px', padding: '0 5px', borderRadius: '999px', backgroundColor: isActive ? 'rgba(255,255,255,0.2)' : 'rgba(148,163,184,0.18)', color: isActive ? '#E0F2FE' : '#CBD5E1' }}>
                             {count}
                           </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* 학년 탭 (기출/자료 학년별 필터) */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', padding: '8px 12px', backgroundColor: '#121827', borderLeft: '1px solid #263047', borderRight: '1px solid #263047', borderBottom: '1px solid #1F2940' }}>
+                  <span style={{ fontSize: '11.5px', color: '#93C5FD', fontWeight: '700', marginRight: '4px' }}>학년:</span>
+                  {gradeList.map(gr => {
+                    const isActive = mathArchiveGradeFilter === gr;
+                    const grCount = gr === '전체'
+                      ? visibleArchiveBase.length
+                      : visibleArchiveBase.filter(i => extractArchiveGrade(i) === gr).length;
+                    return (
+                      <button
+                        key={gr}
+                        type="button"
+                        onClick={() => setMathArchiveGradeFilter(gr)}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '999px',
+                          border: isActive ? '1px solid #38BDF8' : '1px solid #2B354D',
+                          backgroundColor: isActive ? 'rgba(56,189,248,0.2)' : '#171D2E',
+                          color: isActive ? '#7DD3FC' : '#94A3B8',
+                          fontSize: '12px',
+                          fontWeight: isActive ? '800' : '600',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                      >
+                        <span>{gr}</span>
+                        {grCount > 0 && (
+                          <span style={{ fontSize: '10px', opacity: 0.85 }}>{grCount}</span>
                         )}
                       </button>
                     );
