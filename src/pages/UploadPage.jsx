@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useHomework } from '../context/HomeworkContext';
 import MathInkComponent from '../components/MathInkComponent';
+import FloatingPanel from '../components/FloatingPanel';
 import ProblemStatementView from '../components/ProblemStatementView';
 import ViewModeToggle from '../components/ViewModeToggle';
 import { autoGradeProblemSubmission, extractStudentMathToLatex, checkMathEquivalenceWithAI, normalizeChoiceNumber, isValidImageUrl } from '../utils/gemini';
@@ -48,6 +49,8 @@ export default function UploadPage() {
   const { getHomeworkById, submitHomeworkProblem, exemptProblem, toggleBookmarkProblem, isSaving, getProblemImageFromDrive, geminiApiKey, aiConfig, isAiConfigured, isAdmin } = useHomework();
   const [imagePreview, setImagePreview] = useState(null);
   const [studentAnswer, setStudentAnswer] = useState('');
+  const [floatProblem, setFloatProblem] = useState(false);
+  const [floatInk, setFloatInk] = useState(false);
   const [isExtractingLatex, setIsExtractingLatex] = useState(false);
   const [aiFeedback, setAiFeedback] = useState('');
   const [aiGrade, setAiGrade] = useState('');
@@ -369,8 +372,24 @@ export default function UploadPage() {
           {/* Problem Image Card */}
           {driveImageUrl && !imageError && (
             <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', padding: '16px', textAlign: 'center', boxShadow: '0 4px 10px rgba(0,0,0,0.3)' }}>
-              <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#1565C0', marginBottom: '10px', textAlign: 'left' }}>
+              <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#1565C0', marginBottom: '10px', textAlign: 'left', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                 <span>📌 [문제] {problemId}번</span>
+                <button
+                  type="button"
+                  onClick={() => setFloatProblem(v => !v)}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '8px',
+                    border: '1px solid #38BDF8',
+                    backgroundColor: floatProblem ? '#0284C7' : '#E0F2FE',
+                    color: floatProblem ? '#FFFFFF' : '#0369A1',
+                    fontSize: '11.5px',
+                    fontWeight: '700',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {floatProblem ? '📌 문제창 닫기' : '🪟 문제창 띄우기'}
+                </button>
               </div>
               
               <div 
@@ -570,6 +589,23 @@ export default function UploadPage() {
             }}
           >
             ✍️ 수식 직접 입력
+          </button>
+
+          <button 
+            type="button"
+            onClick={() => setFloatInk(v => !v)}
+            style={{ 
+              padding: '14px 12px', borderRadius: '8px', border: '1px solid #38BDF8', 
+              backgroundColor: floatInk ? '#0284C7' : '#132238',
+              color: '#E0F2FE',
+              fontWeight: 'bold', cursor: 'pointer',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px',
+              fontSize: '13.5px',
+              whiteSpace: 'nowrap'
+            }}
+            title="필기창을 화면 위에 자유롭게 띄워 문제를 보며 필기합니다"
+          >
+            🪟 {floatInk ? '필기창 닫기' : '필기창 띄우기'}
           </button>
         </div>
 
@@ -894,6 +930,66 @@ export default function UploadPage() {
           </div>
         </div>
       )}
+
+      {/* 🪟 플로팅 문제창 (드래그·크기조절 가능) */}
+      <FloatingPanel
+        isOpen={floatProblem}
+        onClose={() => setFloatProblem(false)}
+        title={`📌 문제 ${problemId}번 (드래그·크기조절)`}
+        initialX={24}
+        initialY={72}
+        initialWidth={460}
+        initialHeight={380}
+      >
+        {driveImageUrl && !imageError ? (
+          <div style={{ backgroundColor: '#FFFFFF', borderRadius: '8px', padding: '10px', textAlign: 'center' }}>
+            <img
+              src={formatDriveImageUrl(driveImageUrl)}
+              alt={`문제 ${problemId}번`}
+              referrerPolicy="no-referrer"
+              crossOrigin="anonymous"
+              style={{ width: '100%', height: 'auto', display: 'block', borderRadius: '6px' }}
+            />
+          </div>
+        ) : hw.problemDetails && (hw.problemDetails[problemId] || hw.problemDetails[String(problemId)]) ? (
+          <div style={{ backgroundColor: '#FFFFFF', color: '#111', borderRadius: '8px', padding: '14px' }}>
+            <ProblemStatementView statement={(hw.problemDetails[problemId] || hw.problemDetails[String(problemId)]).statement} />
+            {(hw.problemDetails[problemId] || hw.problemDetails[String(problemId)]).image && (
+              <img
+                src={(hw.problemDetails[problemId] || hw.problemDetails[String(problemId)]).image}
+                alt="문제 도형"
+                style={{ maxWidth: '100%', marginTop: '10px', display: 'block', margin: '10px auto 0' }}
+              />
+            )}
+          </div>
+        ) : (
+          <div style={{ padding: '20px', color: '#94A3B8', textAlign: 'center', fontSize: '13px' }}>
+            표시할 문제 이미지가 없습니다.
+          </div>
+        )}
+      </FloatingPanel>
+
+      {/* 🪟 플로팅 필기창 (문제를 보면서 화면 위에서 바로 필기) */}
+      <FloatingPanel
+        isOpen={floatInk}
+        onClose={() => setFloatInk(false)}
+        title={`✍️ ${problemId}번 필기창 (드래그·크기조절)`}
+        initialX={80}
+        initialY={120}
+        initialWidth={560}
+        initialHeight={480}
+      >
+        <MathInkComponent
+          geminiApiKey={geminiApiKey}
+          aiConfig={aiConfig}
+          onInsert={(img, latex) => {
+            if (img) setImagePreview(img);
+            if (latex) setStudentAnswer(latex);
+            setFloatInk(false);
+          }}
+          onCancel={() => setFloatInk(false)}
+        />
+      </FloatingPanel>
     </div>
   );
 }
