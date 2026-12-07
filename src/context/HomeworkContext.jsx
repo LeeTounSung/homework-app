@@ -539,7 +539,8 @@ export const HomeworkProvider = ({ children }) => {
     agentApiUrl: agentApiUrl || 'http://127.0.0.1:8000'
   };
 
-  const isAiConfigured = (aiProvider === 'jev' && !!(openrouterApiKey && openrouterApiKey.trim())) ||
+  // GAS 서버 프록시(gradeWithAI + ocrWithAI)가 기본 탑재되어 있으므로 기본 엔진('jev' = Liquid d1.3-ultra)은 학생 폰에서도 키 없이 즉시 동작
+  const isAiConfigured = (!aiProvider || aiProvider === 'jev') ||
                          (aiProvider === 'deepseek' && !!(deepseekApiKey && deepseekApiKey.trim())) ||
                          (aiProvider === 'gemini' && !!(geminiApiKey && geminiApiKey.trim())) ||
                          (aiProvider === 'musespark' && !!(musesparkApiKey && musesparkApiKey.trim()));

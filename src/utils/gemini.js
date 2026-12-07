@@ -81,6 +81,29 @@ const BUILTIN_OPENROUTER_KEY = '';
 const DEFAULT_OPENROUTER_KEY = import.meta.env.VITE_OPENROUTER_API_KEY || '';
 const GAS_GRADE_PROXY_URL = 'https://script.google.com/macros/s/AKfycbz2567KxH5O9wP8G0LvUznSs73m0ea0MCtO2JP-ZHw0j3eqDxtkTTBtK7fFNWMRmFX6/exec';
 
+export const callGasOcrProxy = async (prompt, imageInput = null, mimeType = 'image/jpeg') => {
+  const fullDataUrl = imageInput ? await normalizeImageToBase64(imageInput, mimeType) : '';
+  const resp = await fetch(GAS_GRADE_PROXY_URL, {
+    method: 'POST',
+    redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      action: 'ocrWithAI',
+      prompt,
+      base64Image: fullDataUrl || '',
+      mimeType
+    })
+  });
+  if (!resp.ok) {
+    throw new Error(`서버 OCR 프록시 HTTP 오류 (${resp.status})`);
+  }
+  const data = await resp.json();
+  if (!data || !data.success) {
+    throw new Error(data?.error || '서버 AI 프록시 응답 실패 (Apps Script 권한 승인 및 키 설정을 확인하세요)');
+  }
+  return String(data.content || '');
+};
+
 export const callDeepseekAPI = async (apiKey, prompt, base64Image = null, mimeType = 'image/jpeg', model = 'deepseek-v4-flash-vision-exp') => {
   const activeKey = (apiKey && apiKey.trim()) || '';
   if (!activeKey) {
@@ -365,22 +388,20 @@ export const callAIAPI = async (aiConfig, prompt, base64Image = null, mimeType =
       }
 
       let lastErr = null;
-      // If image is present and correctAns is present, try vision OCR to extract answer then run Jev 1.14
+      // If image is present and correctAns is present, try vision OCR to extract answer then run d1.3-ultra
       if (validImage && correctAns !== null && correctAns !== undefined && String(correctAns).trim() !== '') {
         let extracted = '';
-        if (geminiApiKey || activeOrKey) {
-          try {
-            extracted = await extractStudentMathToLatex(geminiApiKey, validImage, activeOrKey, { correctAns });
-          } catch (e) {
-            lastErr = e;
-            console.warn('Vision OCR extraction failed:', e);
-          }
+        try {
+          extracted = await extractStudentMathToLatex(geminiApiKey, validImage, activeOrKey, { correctAns });
+        } catch (e) {
+          lastErr = e;
+          console.warn('Vision OCR extraction failed:', e);
         }
         if (extracted) {
           return await checkMathEquivalenceWithAI(aiConfig, correctAns, extracted);
         }
       }
-      // Fallback to OpenRouter Gemini Vision, DeepSeek, or direct Gemini if pure equivalence cannot run
+      // Fallback to OpenRouter Gemini Vision, DeepSeek, direct Gemini, or GAS Server Proxy
       if (activeOrKey) {
         try {
           return await callOpenRouterGeminiVision(activeOrKey, prompt, validImage, mimeType);
@@ -394,10 +415,16 @@ export const callAIAPI = async (aiConfig, prompt, base64Image = null, mimeType =
       } else if (geminiApiKey && geminiApiKey.trim()) {
         return await callGeminiAPI(geminiApiKey, prompt, validImage, mimeType);
       }
+      // GAS Server Proxy fallback for student phones with no local keys
+      try {
+        return await callGasOcrProxy(prompt, validImage, mimeType);
+      } catch (proxyErr) {
+        lastErr = proxyErr;
+      }
       if (lastErr) {
         throw lastErr;
       }
-      throw new Error('AI 자동 채점을 위한 API 키(OpenRouter, DeepSeek 또는 Gemini)가 설정되지 않았습니다.');
+      throw new Error('AI 자동 채점을 위한 서버 프록시 또는 API 키 연결에 실패했습니다.');
     } else if (provider === 'musespark' || provider === 'meta') {
       if (!musesparkApiKey || !musesparkApiKey.trim()) {
         throw new Error('Meta Muse Spark API 키가 설정되지 않았거나 삭제되었습니다. 호출을 차단합니다.');
@@ -534,12 +561,21 @@ export const callGeminiVisionToLatex = async (imageInput, geminiKey = '', openro
 
   // 2. OpenRouter Gemini 2.5 Flash-Lite (Google official model via OpenRouter)
   if (activeOrKey) {
-    const rawContent = await callOpenRouterGeminiVision(activeOrKey, prompt, imageInput, 'image/jpeg');
-    const clean = rawContent.replace(/```latex/gi, '').replace(/```/g, '').replace(/^\$+|\$+$/g, '').trim();
-    if (clean) return clean;
+    try {
+      const rawContent = await callOpenRouterGeminiVision(activeOrKey, prompt, imageInput, 'image/jpeg');
+      const clean = rawContent.replace(/```latex/gi, '').replace(/```/g, '').replace(/^\$+|\$+$/g, '').trim();
+      if (clean) return clean;
+    } catch (orErr) {
+      console.warn('Local OpenRouter OCR failed, falling back to GAS server proxy:', orErr);
+    }
   }
 
-  throw new Error('사용 가능한 Gemini API(직접 연결 또는 OpenRouter)를 찾을 수 없습니다.');
+  // 3. GAS Server Proxy (works on all student devices without local API keys!)
+  const proxyRaw = await callGasOcrProxy(prompt, imageInput, 'image/jpeg');
+  const cleanProxy = proxyRaw.replace(/```latex/gi, '').replace(/```/g, '').replace(/^\$+|\$+$/g, '').trim();
+  if (cleanProxy) return cleanProxy;
+
+  throw new Error('필기 수식 인식에 실패했습니다.');
 };
 
 export const callJevVisionToMath = async (imageInput, openrouterKey = '', correctAns = null) => {
@@ -1128,17 +1164,18 @@ ${numListStr}
     try {
       rawText = await callGeminiAPI(geminiKey, prompt, pageBase64, 'image/jpeg');
     } catch (directErr) {
-      console.warn('Direct Google Gemini API failed, falling back to OpenRouter Vision:', directErr);
-      if (openrouterKey) {
-        rawText = await callOpenRouterGeminiVision(openrouterKey, prompt, pageBase64, 'image/jpeg');
-      } else {
-        throw directErr;
-      }
+      console.warn('Direct Google Gemini API failed, falling back to OpenRouter/GAS Vision:', directErr);
     }
-  } else if (openrouterKey) {
-    rawText = await callOpenRouterGeminiVision(openrouterKey, prompt, pageBase64, 'image/jpeg');
-  } else {
-    throw new Error('사진 판독을 위해 Google Gemini 또는 OpenRouter API 키가 필요합니다. 관리자 설정에서 API 키를 등록해주세요.');
+  }
+  if (!rawText && openrouterKey) {
+    try {
+      rawText = await callOpenRouterGeminiVision(openrouterKey, prompt, pageBase64, 'image/jpeg');
+    } catch (orErr) {
+      console.warn('Local OpenRouter Vision failed, falling back to GAS server proxy:', orErr);
+    }
+  }
+  if (!rawText) {
+    rawText = await callGasOcrProxy(prompt, pageBase64, 'image/jpeg');
   }
 
   const cleaned = String(rawText || '').replace(/```json/gi, '').replace(/```/g, '').trim();
@@ -1173,9 +1210,6 @@ export const gradeWorkbookPagesWithD12Ultra = async (
   onProgress = () => {}
 ) => {
   const openrouterKey = (aiConfig?.openrouterApiKey && aiConfig.openrouterApiKey.trim()) || DEFAULT_OPENROUTER_KEY || '';
-  if (!openrouterKey) {
-    throw new Error('d1.3-ultra 채점을 위해 OpenRouter API 키가 필요합니다. 관리자 설정에서 OpenRouter API 키를 입력해주세요.');
-  }
 
   const expectedNums = problemMetaList.map(p => p.problemNumber);
   const metaByNum = new Map(problemMetaList.map(p => [parseInt(p.problemNumber, 10), p]));
@@ -1235,12 +1269,19 @@ export const gradeWorkbookPagesWithD12Ultra = async (
     }
 
     try {
-      const dec = await callTypeSafeJevDecisions(
-        openrouterKey,
-        correctAns,
-        item.answer,
-        'liquid/d1.3-ultra'
-      );
+      let dec;
+      if (openrouterKey) {
+        dec = await callTypeSafeJevDecisions(openrouterKey, correctAns, item.answer, 'liquid/d1.3-ultra');
+      } else {
+        const pRes = await fetch(GAS_GRADE_PROXY_URL, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'gradeWithAI', model: 'liquid/d1.3-ultra', correctAnswer: correctAns, studentAnswer: item.answer })
+        });
+        dec = await pRes.json();
+        if (!dec || !dec.success) throw new Error(dec?.error || 'GAS grade proxy failed');
+      }
       const isCorrect = Boolean(dec.isEquivalent);
       results.push({
         groupId: meta.groupId,

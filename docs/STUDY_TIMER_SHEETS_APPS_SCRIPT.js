@@ -1,13 +1,33 @@
 /**
- * homework-app 통합 클라우드 동기화 Apps Script v4
- * (📝 숙제 제출/정답 동기화 + 🖼️ 풀이 이미지 Drive 업로드 + ⏰ 스터디 타이머 + 🎬 수학학습 영상 + 🏫 학교 자료실 + 📁 수학자료 구글드라이브 링크)
+ * homework-app 통합 클라우드 동기화 Apps Script v5
+ * (⚡ 서버 AI 채점/필기OCR 프록시 + 📝 숙제 제출/정답 동기화 + 🖼️ 풀이 이미지 Drive 업로드 + ⏰ 스터디 타이머 + 🎬 수학학습 + 🏫 학교 + 📁 수학자료)
  *
- * [업데이트 방법]
- * 1. 기존 구글 시트 상단 메뉴 [확장 프로그램] -> [Apps Script] 열기
- * 2. 기존 코드를 모두 지우고 아래 코드를 그대로 붙여넣기 -> 저장(Ctrl+S)
- * 3. 우측 상단 [배포] -> [배포 관리] -> 연필(수정) 아이콘 -> 버전: [새 버전] 선택 -> [배포] 클릭!
- *    (※ 배포 관리에서 새 버전으로 업데이트하면 기존 웹 앱 URL이 그대로 유지됩니다!)
+ * [필수 1회 설정 & 업데이트 방법]
+ * 1. Apps Script 좌측 톱니바퀴 [프로젝트 설정 ⚙️] -> 맨 아래 [스크립트 속성] -> [스크립트 속성 추가]
+ *    - 속성: OPENROUTER_API_KEY  /  값: sk-or-v1-... (선생님 OpenRouter 키)
+ *    - (선택) 속성: GEMINI_API_KEY / 값: AIzaSy... (구글 AI 스튜디오 무료 키 - 넣으면 OCR 무료 한도 우선 사용!)
+ *    -> [스크립트 속성 저장] 클릭
+ * 2. 좌측 [편집기 < >]로 돌아와서 기존 코드를 모두 지우고 이 파일 전체를 붙여넣기 -> 저장(Ctrl+S)
+ * 3. 상단 함수 선택이 [authorizeExternalRequest]로 되어 있는지 확인 후 [▷ 실행] 클릭 -> 권한 검토 -> 고급 -> 허용!
+ *    (실행 로그에 "✅ 외부 API 호출 권한 및 AI 프록시 정상 확인"이 뜨면 성공!)
+ * 4. 우측 상단 [배포] -> [배포 관리] -> 연필(수정) 아이콘 -> 버전: [새 버전] 선택 -> [배포] 클릭!
+ *    (※ 배포 관리에서 새 버전으로 배포하면 기존 URL이 그대로 유지되어 앱 재배포 없이 즉시 모든 학생 폰에 적용됩니다!)
  */
+
+function authorizeExternalRequest() {
+  const props = PropertiesService.getScriptProperties();
+  const orKey = (props.getProperty('OPENROUTER_API_KEY') || '').trim();
+  const gemKey = (props.getProperty('GEMINI_API_KEY') || '').trim();
+  const ping = UrlFetchApp.fetch('https://openrouter.ai/api/v1/models', { muteHttpExceptions: true });
+  Logger.log('외부 네트워크 응답 코드: ' + ping.getResponseCode());
+  Logger.log('OPENROUTER_API_KEY 등록 여부: ' + (orKey ? '등록됨 (' + orKey.slice(0, 10) + '...)' : '❌ 미등록 (프로젝트 설정 -> 스크립트 속성에 추가하세요)'));
+  Logger.log('GEMINI_API_KEY 등록 여부: ' + (gemKey ? '등록됨 (' + gemKey.slice(0, 8) + '...)' : '미등록 (선택사항)'));
+  if (orKey) {
+    const testRes = handleGradeWithAI_({ model: 'liquid/d1.3-ultra', correctAnswer: '3', studentAnswer: '3' });
+    Logger.log('d1.3-ultra 테스트 결과: ' + JSON.stringify(testRes));
+  }
+  Logger.log('✅ 외부 API 호출 권한 승인 완료! 이제 [배포] -> [배포 관리] -> 연필 아이콘 -> [새 버전]으로 배포하세요.');
+}
 
 const HOMEWORK_SHEET_NAME = 'HomeworkData';
 const HOMEWORK_CHUNK_SIZE = 40000;
@@ -79,13 +99,24 @@ function mergeHomeworkSubmissions_(existingData, incomingData) {
         return hw;
       }
       const incSubs = Array.isArray(hw.submittedProblems) ? hw.submittedProblems.slice() : [];
+      const gradedSet = { correct: true, incorrect: true, indeterminate: true };
       prevHw.submittedProblems.forEach(pSub => {
-        const exists = incSubs.some(iSub =>
+        const idx = incSubs.findIndex(iSub =>
           (iSub.groupId === pSub.groupId || !iSub.groupId || !pSub.groupId) &&
           Number(iSub.problemNumber) === Number(pSub.problemNumber)
         );
-        if (!exists) {
+        if (idx === -1) {
           incSubs.push(pSub);
+        } else {
+          const cur = incSubs[idx];
+          const prevGraded = Boolean(gradedSet[pSub.status]);
+          const curGraded = Boolean(gradedSet[cur.status]);
+          const prevAttempts = Number(pSub.attempts || 0);
+          const curAttempts = Number(cur.attempts || 0);
+          // 기존 클라우드 기록이 이미 채점 완료 상태이거나 시도 횟수가 더 최신이면 보존
+          if ((prevGraded && !curGraded) || prevAttempts > curAttempts) {
+            incSubs[idx] = pSub;
+          }
         }
       });
       return { ...hw, submittedProblems: incSubs };
@@ -258,6 +289,108 @@ function handleGradeWithAI_(data) {
   };
 }
 
+function handleOcrWithAI_(data) {
+  const props = PropertiesService.getScriptProperties();
+  const gemKey = (props.getProperty('GEMINI_API_KEY') || '').trim();
+  const orKey = (props.getProperty('OPENROUTER_API_KEY') || '').trim();
+  const prompt = String(data.prompt || '').trim();
+  const rawImg = String(data.base64Image || '').trim();
+  const mimeType = String(data.mimeType || 'image/jpeg').trim();
+
+  if (!prompt) {
+    return { ok: false, success: false, error: 'prompt is required' };
+  }
+
+  let base64Pure = rawImg;
+  let fullDataUrl = rawImg;
+  if (rawImg && rawImg.indexOf('data:') === 0) {
+    const commaIdx = rawImg.indexOf(',');
+    if (commaIdx !== -1) base64Pure = rawImg.slice(commaIdx + 1);
+  } else if (rawImg && rawImg.indexOf('http') !== 0) {
+    fullDataUrl = 'data:' + mimeType + ';base64,' + rawImg;
+  }
+
+  // 1순위: Google AI Studio 무료 한도 (GEMINI_API_KEY가 스크립트 속성에 있을 때)
+  if (gemKey) {
+    try {
+      const parts = [{ text: prompt }];
+      if (base64Pure && base64Pure.indexOf('http') !== 0) {
+        parts.push({ inlineData: { mimeType: mimeType, data: base64Pure } });
+      }
+      const gemResp = UrlFetchApp.fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=' + gemKey,
+        {
+          method: 'post',
+          contentType: 'application/json',
+          payload: JSON.stringify({
+            contents: [{ role: 'user', parts: parts }],
+            generationConfig: { temperature: 0.0, maxOutputTokens: 1000 }
+          }),
+          muteHttpExceptions: true
+        }
+      );
+      if (gemResp.getResponseCode() >= 200 && gemResp.getResponseCode() < 300) {
+        const gemJson = JSON.parse(gemResp.getContentText());
+        const gemText = (
+          gemJson.candidates &&
+          gemJson.candidates[0] &&
+          gemJson.candidates[0].content &&
+          gemJson.candidates[0].content.parts &&
+          gemJson.candidates[0].content.parts[0] &&
+          gemJson.candidates[0].content.parts[0].text
+        ) || '';
+        if (String(gemText).trim()) {
+          return { ok: true, success: true, content: String(gemText).trim(), model: 'gemini-2.5-flash-lite (AI Studio)' };
+        }
+      }
+    } catch (e) {}
+  }
+
+  // 2순위: OpenRouter Vision (google/gemini-2.5-flash-lite -> qwen/qwen3-vl-30b-a3b-instruct)
+  if (!orKey) {
+    return { ok: false, success: false, error: 'OPENROUTER_API_KEY (또는 GEMINI_API_KEY)가 스크립트 속성에 등록되지 않았습니다.' };
+  }
+
+  const contentArr = [{ type: 'text', text: prompt }];
+  if (fullDataUrl) {
+    contentArr.push({ type: 'image_url', image_url: { url: fullDataUrl } });
+  }
+
+  const models = ['google/gemini-2.5-flash-lite', 'qwen/qwen3-vl-30b-a3b-instruct'];
+  let lastErr = '';
+  for (let i = 0; i < models.length; i++) {
+    const m = models[i];
+    const resp = UrlFetchApp.fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: {
+        'Authorization': 'Bearer ' + orKey,
+        'HTTP-Referer': 'https://leetounsung.github.io/homework-app/',
+        'X-Title': 'Homework App OCR Proxy'
+      },
+      payload: JSON.stringify({
+        model: m,
+        messages: [{ role: 'user', content: contentArr }],
+        temperature: 0.0,
+        max_tokens: 1000
+      }),
+      muteHttpExceptions: true
+    });
+    const code = resp.getResponseCode();
+    const txt = resp.getContentText();
+    if (code >= 200 && code < 300) {
+      const parsed = JSON.parse(txt);
+      const out = (parsed.choices && parsed.choices[0] && parsed.choices[0].message && parsed.choices[0].message.content) || '';
+      if (String(out).trim()) {
+        return { ok: true, success: true, content: String(out).trim(), model: m };
+      }
+    } else {
+      lastErr = 'HTTP ' + code + ': ' + txt.slice(0, 200);
+    }
+  }
+  return { ok: false, success: false, error: lastErr || 'OCR proxy failed' };
+}
+
 function getOrCreateSheet_(type) {
   const cfg = SHEETS[type] || SHEETS.timer;
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -406,6 +539,10 @@ function doPost(e) {
 
     if (action === 'gradeWithAI') {
       return jsonResponse_(handleGradeWithAI_(data));
+    }
+
+    if (action === 'ocrWithAI') {
+      return jsonResponse_(handleOcrWithAI_(data));
     }
 
     if (type === 'archive') {
