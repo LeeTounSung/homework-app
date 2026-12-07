@@ -179,6 +179,7 @@
 .mathink-tool.active { background: #e8efff; border-color: #2f6fed; color: #2f6fed; }
 
 .mathink-canvas-wrap {
+  position: relative;
   border: 2px solid #ccc;
   border-radius: 8px;
   background-color: #fff;
@@ -187,12 +188,35 @@
     linear-gradient(to right, #f1f5f9 1px, transparent 1px),
     linear-gradient(to bottom, #f1f5f9 1px, transparent 1px);
   overflow: hidden;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.mathink-canvas-wrap.drag-over {
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25);
+}
+.mathink-bg-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  display: block;
+  z-index: 0;
 }
 .mathink-draw-canvas {
+  position: relative;
+  z-index: 1;
+  background: transparent;
   width: 100%;
   height: 320px;
   cursor: crosshair;
   touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   display: block;
 }
 
