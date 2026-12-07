@@ -1,6 +1,6 @@
 /**
- * homework-app 통합 클라우드 동기화 Apps Script v3
- * (⏰ 스터디 타이머 + 🎬 수학학습 영상 + 🏫 학교 자료실 + 📁 수학자료 구글드라이브 링크)
+ * homework-app 통합 클라우드 동기화 Apps Script v4
+ * (📝 숙제 제출/정답 동기화 + 🖼️ 풀이 이미지 Drive 업로드 + ⏰ 스터디 타이머 + 🎬 수학학습 영상 + 🏫 학교 자료실 + 📁 수학자료 구글드라이브 링크)
  *
  * [업데이트 방법]
  * 1. 기존 구글 시트 상단 메뉴 [확장 프로그램] -> [Apps Script] 열기
@@ -8,6 +8,9 @@
  * 3. 우측 상단 [배포] -> [배포 관리] -> 연필(수정) 아이콘 -> 버전: [새 버전] 선택 -> [배포] 클릭!
  *    (※ 배포 관리에서 새 버전으로 업데이트하면 기존 웹 앱 URL이 그대로 유지됩니다!)
  */
+
+const HOMEWORK_SHEET_NAME = 'HomeworkData';
+const HOMEWORK_CHUNK_SIZE = 40000;
 
 const SHEETS = {
   timer: {
@@ -27,6 +30,149 @@ const SHEETS = {
     headers: ['id', 'subject', 'unit', 'level', 'title', 'pdfUrl', 'memo', 'createdAt']
   }
 };
+
+function getOrCreateHomeworkSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(HOMEWORK_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(HOMEWORK_SHEET_NAME);
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(['chunkIndex', 'payload', 'updatedAt']);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function readHomeworkData_() {
+  const sheet = getOrCreateHomeworkSheet_();
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return [];
+  const rows = sheet.getRange(2, 1, lastRow - 1, 2).getValues();
+  rows.sort((a, b) => Number(a[0]) - Number(b[0]));
+  const raw = rows.map(r => String(r[1] || '')).join('');
+  if (!raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function mergeHomeworkSubmissions_(existingData, incomingData) {
+  if (!Array.isArray(existingData) || existingData.length === 0) return incomingData;
+  if (!Array.isArray(incomingData)) return existingData;
+
+  const existingHwMap = {};
+  existingData.forEach(sec => {
+    (sec.homeworks || []).forEach(hw => {
+      existingHwMap[String(hw.id)] = hw;
+    });
+  });
+
+  return incomingData.map(sec => ({
+    ...sec,
+    homeworks: (sec.homeworks || []).map(hw => {
+      const prevHw = existingHwMap[String(hw.id)];
+      if (!prevHw || !Array.isArray(prevHw.submittedProblems) || prevHw.submittedProblems.length === 0) {
+        return hw;
+      }
+      const incSubs = Array.isArray(hw.submittedProblems) ? hw.submittedProblems.slice() : [];
+      prevHw.submittedProblems.forEach(pSub => {
+        const exists = incSubs.some(iSub =>
+          (iSub.groupId === pSub.groupId || !iSub.groupId || !pSub.groupId) &&
+          Number(iSub.problemNumber) === Number(pSub.problemNumber)
+        );
+        if (!exists) {
+          incSubs.push(pSub);
+        }
+      });
+      return { ...hw, submittedProblems: incSubs };
+    })
+  }));
+}
+
+function writeHomeworkData_(incomingData, forceOverwrite) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const finalData = forceOverwrite ? incomingData : mergeHomeworkSubmissions_(readHomeworkData_(), incomingData);
+    const jsonStr = JSON.stringify(finalData);
+    const sheet = getOrCreateHomeworkSheet_();
+    const nowIso = new Date().toISOString();
+
+    const chunks = [];
+    for (let i = 0; i < jsonStr.length; i += HOMEWORK_CHUNK_SIZE) {
+      chunks.push([chunks.length, jsonStr.slice(i, i + HOMEWORK_CHUNK_SIZE), nowIso]);
+    }
+    if (chunks.length === 0) {
+      chunks.push([0, '[]', nowIso]);
+    }
+
+    const lastRow = sheet.getLastRow();
+    if (lastRow > 1) {
+      sheet.getRange(2, 1, lastRow - 1, 3).clearContent();
+    }
+    sheet.getRange(2, 1, chunks.length, 3).setValues(chunks);
+    return { ok: true, success: true, chunks: chunks.length, bytes: jsonStr.length };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getOrCreateSubFolder_(parentFolder, name) {
+  const clean = String(name || '기타').replace(/[\/\\?%*:|"<>]/g, '-').trim() || '기타';
+  const it = parentFolder.getFoldersByName(clean);
+  return it.hasNext() ? it.next() : parentFolder.createFolder(clean);
+}
+
+function handleUploadImage_(data) {
+  const folderId = String(data.folderId || '1jh2auGT5QXNY6Te2mGX0QvJGico0eMGx').trim();
+  const rootFolder = DriveApp.getFolderById(folderId);
+  const studentFolder = getOrCreateSubFolder_(rootFolder, data.studentName || 'Unknown');
+  const hwFolder = getOrCreateSubFolder_(studentFolder, data.hwTitle || '과제');
+  const mimeType = String(data.mimeType || 'image/jpeg');
+  const fileName = String(data.filename || ('submit_' + Date.now() + '.jpg'));
+  const bytes = Utilities.base64Decode(String(data.base64 || ''));
+  const blob = Utilities.newBlob(bytes, mimeType, fileName);
+  const file = hwFolder.createFile(blob);
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (e) {}
+  const fileId = file.getId();
+  return {
+    ok: true,
+    success: true,
+    fileId: fileId,
+    url: 'https://drive.google.com/thumbnail?id=' + fileId + '&sz=w1600'
+  };
+}
+
+function handleScanFolderProblems_(folderId) {
+  const folder = DriveApp.getFolderById(String(folderId));
+  const files = folder.getFiles();
+  const names = [];
+  while (files.hasNext()) {
+    names.push(files.next().getName());
+  }
+  names.sort();
+  return { ok: true, success: true, files: names };
+}
+
+function handleGetProblemImage_(folderId, fileName) {
+  const folder = DriveApp.getFolderById(String(folderId));
+  const it = folder.getFilesByName(String(fileName));
+  if (!it.hasNext()) return { ok: false, success: false, error: 'File not found' };
+  const file = it.next();
+  const blob = file.getBlob();
+  const b64 = Utilities.base64Encode(blob.getBytes());
+  return {
+    ok: true,
+    success: true,
+    dataUrl: 'data:' + blob.getContentType() + ';base64,' + b64
+  };
+}
 
 function getOrCreateSheet_(type) {
   const cfg = SHEETS[type] || SHEETS.timer;
@@ -52,6 +198,10 @@ function doGet(e) {
   try {
     const type = (e && e.parameter && e.parameter.type) ? String(e.parameter.type).trim() : 'timer';
     const studentFilter = (e && e.parameter && e.parameter.student) ? String(e.parameter.student).trim() : '';
+
+    if (type === 'homework') {
+      return jsonResponse_(readHomeworkData_());
+    }
 
     if (type === 'archive') {
       const { sheet, headers } = getOrCreateSheet_('archive');
@@ -152,6 +302,23 @@ function doPost(e) {
     const data = JSON.parse(raw);
     const type = String(data.type || 'timer').trim();
     const action = String(data.action || 'add').trim();
+
+    if (action === 'updateData' || type === 'homework') {
+      const payloadData = Array.isArray(data.data) ? data.data : [];
+      return jsonResponse_(writeHomeworkData_(payloadData, Boolean(data.forceOverwrite)));
+    }
+
+    if (action === 'uploadImage') {
+      return jsonResponse_(handleUploadImage_(data));
+    }
+
+    if (action === 'scanFolderProblems') {
+      return jsonResponse_(handleScanFolderProblems_(data.folderId));
+    }
+
+    if (action === 'getProblemImage') {
+      return jsonResponse_(handleGetProblemImage_(data.folderId, data.fileName));
+    }
 
     if (type === 'archive') {
       const { sheet } = getOrCreateSheet_('archive');

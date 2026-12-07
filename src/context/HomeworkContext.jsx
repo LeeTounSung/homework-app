@@ -5,7 +5,7 @@ const HomeworkContext = createContext();
 
 export const useHomework = () => useContext(HomeworkContext);
 
-const GAS_URL = 'https://script.google.com/macros/s/AKfycbxaYVDgDHHkKz1wJazeMDlsYl3VGS8m05YQGpgdnyGxG4-12bWHsVP7I3pcKOMLBnU/exec';
+const GAS_URL = 'https://script.google.com/macros/s/AKfycbxaEhxuwfjnW8dquqWBSq3PaMnIzoTSd5drCw4V11hpKHpc638a7Sh_gfyE8Z43ryDV/exec';
 
 const DEFAULT_DEEPSEEK_KEY = import.meta.env.VITE_DEEPSEEK_API_KEY || '';
 const DEFAULT_OPENROUTER_KEY = import.meta.env.VITE_OPENROUTER_API_KEY || '';
@@ -667,67 +667,100 @@ export const HomeworkProvider = ({ children }) => {
       const timeoutId = setTimeout(() => controller.abort(), 12000);
 
       try {
-        const response = await fetch(GAS_URL, { signal: controller.signal });
+        const response = await fetch(`${GAS_URL}?type=homework`, { signal: controller.signal });
         clearTimeout(timeoutId);
         if (response.ok) {
           const cloudData = await response.json();
-          if (Array.isArray(cloudData) && cloudData.length > 0) {
-            // Smart Merge: Preserve 'correct' statuses and AI feedback from base data
-            setData(prev => {
-              const base = (prev && prev.length > 0)
-                ? prev
-                : (currentBaseData && currentBaseData.length > 0 ? currentBaseData : cloudData);
-              const merged = base.map(section => {
-                const cloudSec = cloudData.find(cs => cs.date === section.date) || section;
-                return {
-                  ...section,
-                  homeworks: section.homeworks.map(hw => {
-                    const cloudHw = cloudSec.homeworks?.find(ch => String(ch.id) === String(hw.id));
-                    if (!cloudHw) return hw;
-
-                    // Merge submittedProblems safely
-                    const baseSubmitted = hw.submittedProblems || [];
-                    const cloudSubmitted = cloudHw.submittedProblems || [];
-                    const gradedStatuses = new Set(['correct', 'incorrect', 'indeterminate']);
-
-                    const mergedSubmitted = [...baseSubmitted];
-                    cloudSubmitted.forEach(cProb => {
-                      const existingIdx = mergedSubmitted.findIndex(b =>
-                        (b.groupId === cProb.groupId || !b.groupId || !cProb.groupId) &&
-                        Number(b.problemNumber) === Number(cProb.problemNumber)
-                      );
-                      if (existingIdx === -1) {
-                        // New problem submitted from student
-                        mergedSubmitted.push(cProb);
-                      } else {
-                        const existing = mergedSubmitted[existingIdx];
-                        if (cProb.status === 'correct') {
-                          // Cloud is correct: adopt it along with latest score & feedback
-                          mergedSubmitted[existingIdx] = { ...existing, ...cProb };
-                        } else if (!gradedStatuses.has(existing.status) && (
-                          gradedStatuses.has(cProb.status) ||
-                          isValidImageUrl(cProb.imageUrl) ||
-                          (cProb.studentAnswer !== null && cProb.studentAnswer !== undefined && String(cProb.studentAnswer).trim() !== '')
-                        )) {
-                          mergedSubmitted[existingIdx] = { ...existing, ...cProb };
-                        }
-                      }
-                    });
-
-                    return {
-                      ...hw,
-                      answers: cloudHw.answers || hw.answers,
-                      submittedProblems: mergedSubmitted
-                    };
-                  })
-                };
+          if (Array.isArray(cloudData)) {
+            const countSubmissionsInCloud = (cData) => {
+              const keys = new Set();
+              cData.forEach(cs => {
+                (cs.homeworks || []).forEach(ch => {
+                  (ch.submittedProblems || []).forEach(sp => {
+                    keys.add(`${ch.id}::${sp.groupId || ''}::${Number(sp.problemNumber)}`);
+                  });
+                });
               });
+              return keys;
+            };
+            const cloudSubKeys = countSubmissionsInCloud(cloudData);
+            const base = (dataRef.current && dataRef.current.length > 0)
+              ? dataRef.current
+              : (currentBaseData && currentBaseData.length > 0 ? currentBaseData : cloudData);
 
-              try {
-                localStorage.setItem('cachedHomeworkData', JSON.stringify(merged));
-              } catch (e) {}
-              return merged;
+            let hasLocalUnsynced = false;
+            base.forEach(sec => {
+              (sec.homeworks || []).forEach(hw => {
+                (hw.submittedProblems || []).forEach(sp => {
+                  const key = `${hw.id}::${sp.groupId || ''}::${Number(sp.problemNumber)}`;
+                  if (!cloudSubKeys.has(key)) {
+                    hasLocalUnsynced = true;
+                  }
+                });
+              });
             });
+
+            // Smart Merge: Preserve 'correct' statuses and local unsynced submissions
+            const merged = cloudData.length === 0
+              ? base
+              : base.map(section => {
+                  const cloudSec = cloudData.find(cs => cs.date === section.date) || section;
+                  return {
+                    ...section,
+                    homeworks: section.homeworks.map(hw => {
+                      const cloudHw = cloudSec.homeworks?.find(ch => String(ch.id) === String(hw.id));
+                      if (!cloudHw) return hw;
+
+                      // Merge submittedProblems safely
+                      const baseSubmitted = hw.submittedProblems || [];
+                      const cloudSubmitted = cloudHw.submittedProblems || [];
+                      const gradedStatuses = new Set(['correct', 'incorrect', 'indeterminate']);
+
+                      const mergedSubmitted = [...baseSubmitted];
+                      cloudSubmitted.forEach(cProb => {
+                        const existingIdx = mergedSubmitted.findIndex(b =>
+                          (b.groupId === cProb.groupId || !b.groupId || !cProb.groupId) &&
+                          Number(b.problemNumber) === Number(cProb.problemNumber)
+                        );
+                        if (existingIdx === -1) {
+                          // New problem submitted from student
+                          mergedSubmitted.push(cProb);
+                        } else {
+                          const existing = mergedSubmitted[existingIdx];
+                          if (cProb.status === 'correct') {
+                            // Cloud is correct: adopt it along with latest score & feedback
+                            mergedSubmitted[existingIdx] = { ...existing, ...cProb };
+                          } else if (!gradedStatuses.has(existing.status) && (
+                            gradedStatuses.has(cProb.status) ||
+                            isValidImageUrl(cProb.imageUrl) ||
+                            (cProb.studentAnswer !== null && cProb.studentAnswer !== undefined && String(cProb.studentAnswer).trim() !== '')
+                          )) {
+                            mergedSubmitted[existingIdx] = { ...existing, ...cProb };
+                          }
+                        }
+                      });
+
+                      return {
+                        ...hw,
+                        answers: cloudHw.answers || hw.answers,
+                        submittedProblems: mergedSubmitted
+                      };
+                    })
+                  };
+                });
+
+            dataRef.current = merged;
+            setData(merged);
+            try {
+              localStorage.setItem('cachedHomeworkData', JSON.stringify(merged));
+            } catch (e) {}
+
+            // Auto-recover: push local unsynced student submissions to cloud
+            if (hasLocalUnsynced && merged.length > 0) {
+              saveDataToDrive(merged).catch(err => {
+                console.warn("Auto-push of local unsynced submissions failed:", err);
+              });
+            }
           }
         }
       } catch (error) {
