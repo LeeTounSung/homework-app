@@ -1092,7 +1092,7 @@ export default function HomePage() {
     { id: 'homework', label: '숙제', fullLabel: '숙제 과제 관리', icon: '📝' },
     { id: 'incorrect', label: '학습', fullLabel: '단원별 학습·오답', icon: '📚' },
     { id: 'test', label: '시험', fullLabel: '온라인·정기 시험', icon: '⏱️' },
-    { id: 'schedule', label: '일정', fullLabel: '수업 일정 안내', icon: '📅' },
+    // { id: 'schedule', label: '일정', fullLabel: '수업 일정 안내', icon: '📅' }, // 미사용 비활성화 (필요 시 주석 해제)
     { id: 'statistics', label: '성적', fullLabel: '성적·누적 통계', icon: '📊' },
     { id: 'school', label: '학교', fullLabel: '학교', icon: '🏫' },
     { id: 'timer', label: '타이머', fullLabel: '스터디 타이머', icon: '⏰' }
