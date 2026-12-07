@@ -639,7 +639,7 @@ export const callTypeSafeJevDecisions = async (openrouterKey, correctAnswer, stu
   const selectedModel = model || 'liquid/d1.3-ultra';
   const url = 'https://openrouter.ai/api/alpha/decisions';
 
-  let statePayload = `[Math Equivalence Verification Task]\nStudent Answer: ${studentAnswer}\nOfficial Answer Key: ${correctAnswer}\nEvaluate if student answer is mathematically equivalent to the official key, accounting for Korean mathematical terms (e.g., '파이'/'원주율'=π, '루트'=√, '세타'=θ, '3분의 10파이'=10π/3, '마이너스'='-'), or matches the correct multiple-choice option number (1~5 or ①~⑤).`;
+  let statePayload = `[Math Equivalence Verification Task]\nStudent Answer: ${studentAnswer}\nOfficial Answer Key: ${correctAnswer}\nEvaluate if student answer is mathematically equivalent to the official key, accounting for Korean mathematical terms and natural phrasing (e.g., '파이'/'원주율'=π, '루트'=√, '세타'=θ, '3분의 10파이'=10π/3, '마이너스'='-', '도'=°, '각C'=∠C, '선분 AB'=AB, '1번 그리고 5번'='1, 5', omitting sub-question labels like '(1) ... (2) ...'), or matches the correct multiple-choice option number (1~5 or ①~⑤).`;
   if (imageInput) {
     let imgUrl = imageInput;
     if (!imgUrl.startsWith('data:') && !imgUrl.startsWith('http')) {
@@ -748,13 +748,30 @@ export const normalizeKoreanMath = (str) => {
   if (str === null || str === undefined) return '';
   let s = String(str).trim();
 
-  // 1. 원문자 및 번호 기호: ①~⑤, ❶~❺, ⑴~⑸
+  // 0. 스마트 따옴표/프라임 및 전각 문장부호 정규화
+  s = s.replace(/[’‘′`]/g, "'").replace(/：/g, ':').replace(/，/g, ',');
+
+  // 1. 소문항 번호 접두어 제거: (1), (2), ⑴, ⑵ 등 (다중 소문항 답안 비교용)
+  s = s.replace(/\(\s*\d+\s*\)\s*/g, '');
+
+  // 1.5 원문자 및 번호 기호: ①~⑤, ❶~❺, ⑴~⑸
   const circledMap = {
     '①': '1', '②': '2', '③': '3', '④': '4', '⑤': '5',
     '❶': '1', '❷': '2', '❸': '3', '❹': '4', '❺': '5',
     '⑴': '1', '⑵': '2', '⑶': '3', '⑷': '4', '⑸': '5'
   };
   s = s.replace(/[①②③④⑤❶❷❸❹❺⑴⑵⑶⑷⑸]/g, ch => circledMap[ch] || ch);
+
+  // 1.6 나열 접속사 및 번호 접미어 정규화 ('1번 그리고 5 번' -> '1, 5')
+  s = s.replace(/\s*(?:그리고|및)\s*/g, ',');
+  s = s.replace(/(\d+)\s*번(?=\s*(?:$|[,/]))/g, '$1');
+
+  // 1.7 기하/각도 자연어 표기 정규화 ('40 도' -> '40°', '각C'' -> '∠C'', 'B'C'선분' -> 'B'C'')
+  s = s.replace(/(\d+)\s*도(?=\s*(?:$|[,/]))/g, '$1°');
+  s = s.replace(/각\s*([a-zA-Z])/g, '∠$1');
+  s = s.replace(/삼각형\s*([a-zA-Z])/g, '△$1');
+  s = s.replace(/선분\s*([a-zA-Z'])/g, '$1');
+  s = s.replace(/([a-zA-Z']+)\s*선분/g, '$1');
 
   // 2. 한글 분수 표현: '3분의 10파이' -> '10파이/3', '2분의 루트3' -> '루트3/2'
   s = s.replace(/([0-9a-zA-Z가-힣\\_^{}]+)\s*분의\s*([0-9a-zA-Z가-힣\\_^{}]+)/g, '$2/$1');
@@ -763,8 +780,9 @@ export const normalizeKoreanMath = (str) => {
   s = s.replace(/\\(?:left|right)/g, '');
   s = s.replace(/\\(?:cdot|times)/g, '*');
 
-  // 3. 한글 기호 및 영문 기호 변환
-  // 원주율: 파이, 원주율, 파 -> \pi, pi -> \pi
+  // 3. 한글 기호 및 영문/유니코드 기호 변환
+  // 원주율: π, 파이, 원주율, 파 -> \pi, pi -> \pi
+  s = s.replace(/π/g, '\\pi');
   s = s.replace(/(?:원주율|파이)/g, '\\pi');
   s = s.replace(/(?<=[0-9\/\*\+\-\(\)])\s*파(?![a-zA-Z0-9가-힣])/g, '\\pi');
   s = s.replace(/(?<![a-zA-Z\\])pi(?![a-zA-Z])/gi, '\\pi');
