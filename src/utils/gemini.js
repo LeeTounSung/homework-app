@@ -79,6 +79,7 @@ const BUILTIN_DEEPSEEK_KEY = '';
 const DEFAULT_DEEPSEEK_KEY = import.meta.env.VITE_DEEPSEEK_API_KEY || '';
 const BUILTIN_OPENROUTER_KEY = '';
 const DEFAULT_OPENROUTER_KEY = import.meta.env.VITE_OPENROUTER_API_KEY || '';
+const GAS_GRADE_PROXY_URL = 'https://script.google.com/macros/s/AKfycbxaEhxuwfjnW8dquqWBSq3PaMnIzoTSd5drCw4V11hpKHpc638a7Sh_gfyE8Z43ryDV/exec';
 
 export const callDeepseekAPI = async (apiKey, prompt, base64Image = null, mimeType = 'image/jpeg', model = 'deepseek-v4-flash-vision-exp') => {
   const activeKey = (apiKey && apiKey.trim()) || '';
@@ -931,40 +932,68 @@ export const checkMathEquivalenceWithAI = async (aiConfig, correctAnswer, studen
     }
   }
 
-  // FAST-PATH 1: Try Liquid d1.3-ultra Decisions API only if OpenRouter key is configured
+  // FAST-PATH 1: Try Liquid d1.3-ultra Decisions API (direct if key exists, otherwise via GAS server proxy)
   const orKey = ((typeof aiConfig === 'object' && aiConfig?.openrouterApiKey) || DEFAULT_OPENROUTER_KEY || '').trim();
-  if (orKey) {
-    try {
-      const orModel = (typeof aiConfig === 'object' && aiConfig?.openrouterModel) || 'liquid/d1.3-ultra';
-      const jevRes = await callTypeSafeJevDecisions(orKey, correctAnswer, studentAnswer, orModel);
-      
-      const probPercent = Math.round((jevRes.noul ?? (jevRes.isEquivalent ? 1 : 0)) * 100);
-      const costUsd = (jevRes.cost || 0.000015).toFixed(6);
+  const orModel = (typeof aiConfig === 'object' && aiConfig?.openrouterModel) || 'liquid/d1.3-ultra';
 
-      if (jevRes.isEquivalent) {
-        return `[채점 결과]
+  const formatJevVerdict = (jevRes, viaLabel = '') => {
+    const probPercent = Math.round((jevRes.noul ?? (jevRes.isEquivalent ? 1 : 0)) * 100);
+    const costUsd = (jevRes.cost || 0.000015).toFixed(6);
+    const tag = viaLabel ? ` (${viaLabel})` : '';
+    if (jevRes.isEquivalent) {
+      return `[채점 결과]
 ⭕ 정답
 
-[⚡ Liquid d1.3-ultra 검정 판정]
+[⚡ Liquid d1.3-ultra 검정 판정${tag}]
 - 공식 정답: ${correctAnswer}
 - 학생 답안: ${studentAnswer}
 - 동치 판정: 완벽한 수학적 동치 (EQUIVALENT)
 - 획득 점수: ${jevRes.score}점 / 10점 (일치 확률: ${probPercent}%)
-- 검정 속도: ${jevRes.durationMs}ms (추론 비용: $${costUsd})`;
-      } else {
-        return `[채점 결과]
+- 검정 속도: ${jevRes.durationMs || 0}ms (추론 비용: $${costUsd})`;
+    }
+    return `[채점 결과]
 ❌ 오답
 
-[⚡ Liquid d1.3-ultra 검정 판정]
+[⚡ Liquid d1.3-ultra 검정 판정${tag}]
 - 공식 정답: ${correctAnswer}
 - 학생 답안: ${studentAnswer}
 - 동치 판정: 불일치 (DIFFERENT)
 - 획득 점수: ${jevRes.score}점 / 10점 (일치 확률: ${probPercent}%)
-- 검정 속도: ${jevRes.durationMs}ms (추론 비용: $${costUsd})`;
-      }
+- 검정 속도: ${jevRes.durationMs || 0}ms (추론 비용: $${costUsd})`;
+  };
+
+  if (orKey) {
+    try {
+      const jevRes = await callTypeSafeJevDecisions(orKey, correctAnswer, studentAnswer, orModel);
+      return formatJevVerdict(jevRes);
     } catch (jevErr) {
-      console.warn("Jev 1.14 Decisions API 호출 실패, 표준 AI로 폴백:", jevErr);
+      console.warn("Jev 1.14 Decisions API 직접 호출 실패, GAS 프록시로 폴백:", jevErr);
     }
+  }
+
+  // FAST-PATH 1B: GAS Server Proxy (works on all student devices without exposing API key)
+  try {
+    const t0 = Date.now();
+    const proxyRes = await fetch(GAS_GRADE_PROXY_URL, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'gradeWithAI',
+        model: orModel,
+        correctAnswer,
+        studentAnswer
+      })
+    });
+    if (proxyRes.ok) {
+      const proxyJson = await proxyRes.json();
+      if (proxyJson && proxyJson.success) {
+        proxyJson.durationMs = Date.now() - t0;
+        return formatJevVerdict(proxyJson, '서버 프록시');
+      }
+    }
+  } catch (proxyErr) {
+    console.warn("GAS AI 채점 프록시 호출 실패:", proxyErr);
   }
 
   // FALLBACK 2: Standard LLM call

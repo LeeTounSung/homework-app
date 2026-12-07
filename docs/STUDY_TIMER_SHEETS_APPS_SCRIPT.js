@@ -174,6 +174,90 @@ function handleGetProblemImage_(folderId, fileName) {
   };
 }
 
+function handleGradeWithAI_(data) {
+  const apiKey = PropertiesService.getScriptProperties().getProperty('OPENROUTER_API_KEY');
+  if (!apiKey || !String(apiKey).trim()) {
+    return { ok: false, success: false, error: 'OPENROUTER_API_KEY not configured in Script Properties' };
+  }
+  const model = String(data.model || 'liquid/d1.3-ultra').trim();
+  const correctAnswer = String(data.correctAnswer || '').trim();
+  const studentAnswer = String(data.studentAnswer || '').trim();
+
+  const statePayload = '[Math Equivalence Verification Task]\n'
+    + 'Student Answer: ' + studentAnswer + '\n'
+    + 'Official Answer Key: ' + correctAnswer + '\n'
+    + "Evaluate if student answer is mathematically equivalent to the official key, accounting for Korean mathematical terms and natural phrasing (e.g., '파이'/'원주율'=π, '루트'=√, '세타'=θ, '3분의 10파이'=10π/3, '마이너스'='-', '도'=°, '각C'=∠C, '선분 AB'=AB, '1번 그리고 5번'='1, 5', omitting sub-question labels like '(1) ... (2) ...'), or matches the correct multiple-choice option number (1~5 or ①~⑤).";
+
+  const payload = {
+    model: model,
+    state: statePayload,
+    questions: {
+      is_equivalent: {
+        type: 'choice',
+        instructions: 'Determine whether the student answer is mathematically equivalent to the official key (including Korean math expressions like 파이, 루트, 세타, 도, 각, 선분, ~분의 ~) or is the correct choice number.',
+        criteria: {
+          EQUIVALENT: 'The student answer is mathematically identical, numerically equal, algebraically equivalent, or matches the official key despite Korean/formatting differences.',
+          DIFFERENT: 'The student answer is mathematically different in value, sign, or wrong option number.'
+        }
+      },
+      score: {
+        type: 'score',
+        instructions: 'Rate the correctness score out of 10 points based on mathematical equivalence.',
+        criteria: ['0', '2', '4', '6', '8', '10']
+      },
+      confidence_noul: {
+        type: 'noul',
+        instructions: 'Probability that the student answer is correct and equivalent to the key.',
+        criteria: {
+          true: 'Student answer is mathematically correct and matches key.',
+          false: 'Student answer is incorrect or different from key.'
+        }
+      }
+    }
+  };
+
+  const resp = UrlFetchApp.fetch('https://openrouter.ai/api/alpha/decisions', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: {
+      'Authorization': 'Bearer ' + String(apiKey).trim(),
+      'HTTP-Referer': 'https://leetounsung.github.io/homework-app/',
+      'X-Title': 'TypeSafe Jev Homework Grader Proxy'
+    },
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+
+  const code = resp.getResponseCode();
+  const text = resp.getContentText();
+  if (code < 200 || code >= 300) {
+    return { ok: false, success: false, status: code, error: text.slice(0, 300) };
+  }
+  const parsed = JSON.parse(text);
+  const answers = parsed.answers || parsed.decisions || {};
+  const choice = answers.is_equivalent && answers.is_equivalent.choice;
+  const confidence = (answers.is_equivalent && answers.is_equivalent.confidence !== undefined) ? answers.is_equivalent.confidence : 1;
+  const noul = (answers.confidence_noul && answers.confidence_noul.noul !== undefined) ? answers.confidence_noul.noul : (choice === 'EQUIVALENT' ? 1.0 : 0.0);
+  let finalScore = choice === 'EQUIVALENT' ? 10 : 0;
+  if (answers.score && answers.score.score !== undefined) {
+    finalScore = Math.min(10, Math.max(0, Math.round((answers.score.score / 5) * 10)));
+  }
+  const isEquivalent = choice === 'EQUIVALENT' || noul >= 0.8;
+
+  return {
+    ok: true,
+    success: true,
+    isEquivalent: isEquivalent,
+    choice: choice,
+    score: finalScore,
+    noul: noul,
+    confidence: confidence,
+    cost: (parsed.usage && parsed.usage.cost) || 0.000015,
+    model: parsed.model || model,
+    provider: parsed.provider || 'GAS-Proxy'
+  };
+}
+
 function getOrCreateSheet_(type) {
   const cfg = SHEETS[type] || SHEETS.timer;
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -318,6 +402,10 @@ function doPost(e) {
 
     if (action === 'getProblemImage') {
       return jsonResponse_(handleGetProblemImage_(data.folderId, data.fileName));
+    }
+
+    if (action === 'gradeWithAI') {
+      return jsonResponse_(handleGradeWithAI_(data));
     }
 
     if (type === 'archive') {

@@ -383,8 +383,8 @@ export default function HomeworkDetailPage() {
             textMatchStatus = 'correct';
             textFeedback = `⭕ [정답표 고속 일치 판정]\n- 학생 답안: ${p.studentAnswer}\n- 공식 정답: ${correctAns}\n- 결과: 수학적 표기 완전 일치 (0ms)`;
           }
-          // 1-C. AI 수식 동치 판정 (TypeSafe Jev 1.14 / Gemini / DeepSeek)
-          else if (isAiConfigured || geminiApiKey) {
+          // 1-C. AI 수식 동치 판정 (클라이언트 키 또는 GAS 서버 프록시 Liquid d1.3-ultra 자동 호출)
+          else {
             try {
               const equivRes = await checkMathEquivalenceWithAI(aiConfig || geminiApiKey, correctAns, p.studentAnswer);
               const isWrong = equivRes.includes('❌') || equivRes.includes('오답') || equivRes.includes('DIFFERENT') || /\[채점 결과\]\s*❌/.test(equivRes);
@@ -401,9 +401,6 @@ export default function HomeworkDetailPage() {
               textMatchStatus = 'incorrect';
               textFeedback = `❌ [정답표 불일치 / AI 판정 오류]\n- 학생 답안: ${p.studentAnswer}\n- 공식 정답: ${correctAns}\n- 참고: ${err.message}`;
             }
-          } else {
-            textMatchStatus = 'incorrect';
-            textFeedback = `❌ [정답표 불일치]\n- 학생 답안: ${p.studentAnswer}\n- 공식 정답: ${correctAns}`;
           }
         }
 
