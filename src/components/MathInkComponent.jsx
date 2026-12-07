@@ -14,6 +14,8 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
   const [penSize, setPenSize] = useState(PEN_DEFAULT);
   const [eraserSize, setEraserSize] = useState(20);
   const [penColor, setPenColor] = useState('#000000');
+  const [hasBaseImage, setHasBaseImage] = useState(false);
+  const bgFileInputRef = useRef(null);
 
   // Drawing state refs
   const strokesRef = useRef([]);
@@ -60,8 +62,90 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
   const clearCanvas = () => {
     strokesRef.current = [];
     baseImageRef.current = null;
+    setHasBaseImage(false);
     redraw();
     setMsg({ text: '', isErr: false });
+  };
+
+  const clearBackgroundOnly = () => {
+    baseImageRef.current = null;
+    setHasBaseImage(false);
+    redraw();
+    showMsg('배경 이미지만 제거되었습니다. (작성한 필기는 유지됩니다)');
+  };
+
+  const loadBlobAsBaseImage = useCallback((blob) => {
+    if (!blob) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        baseImageRef.current = img;
+        setHasBaseImage(true);
+        redraw();
+        showMsg('📌 배경 이미지가 삽입되었습니다. 위에 바로 필기하세요! (자동인식·채점 시 배경은 자동 제외됩니다)');
+      };
+      img.onerror = () => showMsg('이미지를 불러오지 못했습니다.', true);
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(blob);
+  }, [redraw]);
+
+  // Ctrl+V 클립보드 이미지 붙여넣기 지원
+  useEffect(() => {
+    const handleWindowPaste = (e) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type && items[i].type.startsWith('image/')) {
+          const blob = items[i].getAsFile();
+          if (blob) {
+            e.preventDefault();
+            loadBlobAsBaseImage(blob);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', handleWindowPaste);
+    return () => window.removeEventListener('paste', handleWindowPaste);
+  }, [loadBlobAsBaseImage]);
+
+  const handlePasteButtonClick = async () => {
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.read) {
+        showMsg('이 브라우저는 버튼 붙여넣기를 지원하지 않습니다. Ctrl+V 또는 [🖼️ 사진 깔기]를 사용해주세요.', true);
+        return;
+      }
+      const clipItems = await navigator.clipboard.read();
+      for (const item of clipItems) {
+        const imgType = item.types.find(t => t.startsWith('image/'));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          loadBlobAsBaseImage(blob);
+          return;
+        }
+      }
+      showMsg('클립보드에 복사된 이미지가 없습니다. 먼저 화면을 캡처(Win+Shift+S 등)해주세요.', true);
+    } catch (err) {
+      showMsg('클립보드 접근 권한이 없거나 이미지가 없습니다. 키보드 Ctrl+V 또는 [🖼️ 사진 깔기]를 이용해주세요.', true);
+    }
+  };
+
+  const handleBgFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      loadBlobAsBaseImage(file);
+    }
+    e.target.value = '';
+  };
+
+  const handleCanvasDrop = (e) => {
+    e.preventDefault();
+    const file = Array.from(e.dataTransfer?.files || []).find(f => f.type.startsWith('image/'));
+    if (file) {
+      loadBlobAsBaseImage(file);
+    }
   };
 
   const getXY = (e) => {
@@ -195,41 +279,64 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
     });
   };
 
-  // 1. ✨ 손글씨 수식 자동인식 (Gemini 비전 AI -> LaTeX 실시간 변환)
+  // 1. ✨ 손글씨 수식 자동인식 (배경 사진이 있어도 펜 필기가 있으면 배경을 제외한 순수 필기만 LaTeX 변환!)
   const handleAutoRecognize = async () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    if (strokesRef.current.length === 0 && !baseImageRef.current) {
+    const hasStrokes = strokesRef.current.length > 0;
+    const hasBg = Boolean(baseImageRef.current);
+
+    if (!hasStrokes && !hasBg) {
       showMsg('먼저 화면에 수식이나 글씨를 작성해주세요.', true);
       return;
     }
 
-    const tempCanvas = document.createElement('canvas');
-    tempCanvas.width = canvas.width;
-    tempCanvas.height = canvas.height;
-    const ctx = tempCanvas.getContext('2d');
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
-    ctx.drawImage(canvas, 0, 0);
-    const base64Img = tempCanvas.toDataURL('image/jpeg', 0.9);
+    // OCR용 캔버스: 펜 필기가 있으면 배경 그림을 빼고 오직 학생이 쓴 필기 획(strokes)만 흰 바탕에 렌더링!
+    const ocrCanvas = document.createElement('canvas');
+    ocrCanvas.width = canvas.width;
+    ocrCanvas.height = canvas.height;
+    const ocrCtx = ocrCanvas.getContext('2d');
+    ocrCtx.fillStyle = '#FFFFFF';
+    ocrCtx.fillRect(0, 0, ocrCanvas.width, ocrCanvas.height);
+    if (hasStrokes) {
+      for (const s of strokesRef.current) drawStroke(ocrCtx, s);
+    } else {
+      ocrCtx.drawImage(canvas, 0, 0);
+    }
+    const base64ForOcr = ocrCanvas.toDataURL('image/jpeg', 0.9);
+
+    // 제출 미리보기용 캔버스: 배경 도형 + 필기 합본 보존 (선생님 확인용)
+    const compositeCanvas = document.createElement('canvas');
+    compositeCanvas.width = canvas.width;
+    compositeCanvas.height = canvas.height;
+    const compCtx = compositeCanvas.getContext('2d');
+    compCtx.fillStyle = '#FFFFFF';
+    compCtx.fillRect(0, 0, compositeCanvas.width, compositeCanvas.height);
+    compCtx.drawImage(canvas, 0, 0);
 
     setIsRecognizing(true);
-    showMsg('⚡ 필기를 순수 LaTeX 수식으로 변환 중입니다...');
+    showMsg(hasStrokes && hasBg
+      ? '⚡ 배경 그림을 제외하고 순수 필기만 LaTeX 수식으로 변환 중입니다...'
+      : '⚡ 필기를 순수 LaTeX 수식으로 변환 중입니다...');
 
     try {
       const { extractStudentMathToLatex } = await import('../utils/gemini');
       const activeGeminiKey = (aiConfig && aiConfig.geminiApiKey) || geminiApiKey || '';
       const activeOrKey = (aiConfig && aiConfig.openrouterApiKey) || '';
 
-      let result = await extractStudentMathToLatex(activeGeminiKey, base64Img, activeOrKey);
+      let result = await extractStudentMathToLatex(activeGeminiKey, base64ForOcr, activeOrKey);
       result = String(result || '').replace(/```latex/gi, '').replace(/```/g, '').replace(/^\$+|\$+$/g, '').trim();
 
-      const png = await latexToPng(result);
-      if (png) {
-        onInsert(png, result);
+      if (hasBg) {
+        onInsert(compositeCanvas.toDataURL('image/jpeg', 0.85), result);
       } else {
-        onInsert(tempCanvas.toDataURL('image/png'), result);
+        const png = await latexToPng(result);
+        if (png) {
+          onInsert(png, result);
+        } else {
+          onInsert(compositeCanvas.toDataURL('image/png'), result);
+        }
       }
     } catch (err) {
       console.error('Auto recognize error:', err);
@@ -347,7 +454,42 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
         <div className="mathink-panel" style={{ padding: '14px', gap: '12px' }}>
           {/* Toolbar */}
           <div className="mathink-toolbar" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <button onClick={clearCanvas} className="mathink-tool">모두 지우기</button>
+            <button type="button" onClick={clearCanvas} className="mathink-tool">모두 지우기</button>
+
+            <input
+              ref={bgFileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleBgFileChange}
+              style={{ display: 'none' }}
+            />
+            <button
+              type="button"
+              onClick={handlePasteButtonClick}
+              className="mathink-tool"
+              title="복사한 캡처 이미지 붙여넣기 (단축키: Ctrl+V)"
+            >
+              📋 붙여넣기(Ctrl+V)
+            </button>
+            <button
+              type="button"
+              onClick={() => bgFileInputRef.current?.click()}
+              className="mathink-tool"
+              title="문제/도형 이미지를 배경으로 깔고 그 위에 필기"
+            >
+              🖼️ 사진 깔기
+            </button>
+            {hasBaseImage && (
+              <button
+                type="button"
+                onClick={clearBackgroundOnly}
+                className="mathink-tool"
+                style={{ color: '#DC2626', borderColor: '#FCA5A5' }}
+                title="필기는 남기고 배경 이미지만 지웁니다"
+              >
+                ✕ 배경만 제거
+              </button>
+            )}
             
             <div style={{ borderLeft: '1px solid #ccc', height: '24px', margin: '0 4px' }}></div>
             
@@ -413,6 +555,8 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
           {/* Drawing Canvas Area */}
           <div 
             className="mathink-canvas-wrap"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={handleCanvasDrop}
             style={{ width: '100%', borderRadius: '10px', border: '2px solid #cbd5e1' }}
           >
             <canvas

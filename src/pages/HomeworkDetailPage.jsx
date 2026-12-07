@@ -417,9 +417,9 @@ export default function HomeworkDetailPage() {
           continue;
         }
 
-        // (2) 텍스트 답안이 없거나, 텍스트 답안이 오답 판정되었으나 풀이 사진(hasImage)이 있는 경우:
-        // ➔ 학생이 번호를 실수로 잘못 눌렀거나, 사진만 제출한 경우를 대비하여 사진 비전(Vision) 교차 검증 실행!
-        if (hasImage) {
+        // (2) 텍스트 답안(글/LaTeX/번호)이 없을 때만 풀이 사진(hasImage) 비전 채점 실행!
+        // ➔ 텍스트 답안이 이미 입력된 경우에는 배경 문제 이미지가 섞이지 않도록 오직 텍스트(글) vs 정답표 동치 비교(textMatchStatus) 결과로 확정!
+        if (!hasTextAnswer && hasImage) {
           if (!isAiConfigured && !geminiApiKey) {
             // AI 키가 없을 때는 텍스트 결과 그대로 반영
             if (textMatchStatus) {
