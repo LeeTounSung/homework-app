@@ -3,6 +3,7 @@ import './MathInkComponent.css';
 
 const PEN_DEFAULT = 4;
 const MAX_STROKES = 500;
+const DEFAULT_CANVAS_HEIGHT = 420;
 
 export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiConfig }) {
   const wrapRef = useRef(null);
@@ -12,6 +13,7 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
   const touchPasteBoxRef = useRef(null);
 
   const [isExpanded, setIsExpanded] = useState(false);
+  const [canvasHeightPx, setCanvasHeightPx] = useState(DEFAULT_CANVAS_HEIGHT);
   const [isRecognizing, setIsRecognizing] = useState(false);
   const [msg, setMsg] = useState({ text: '', isErr: false });
   const [eraser, setEraser] = useState(false);
@@ -20,98 +22,152 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
   const [penColor, setPenColor] = useState('#000000');
   const [hasBaseImage, setHasBaseImage] = useState(false);
 
-  // 아이패드/태블릿 전용 편의 상태
+  // 사진 편집(위치 이동 / 모서리 크기조절 / 상하좌우 여백 자르기) 상태
   const [moveBgMode, setMoveBgMode] = useState(false);
+  const [isCropped, setIsCropped] = useState(false);
   const [bgScalePct, setBgScalePct] = useState(65);
   const [bgPreset, setBgPreset] = useState('top'); // 'top' | 'left' | 'full' | 'custom'
-  const [penOnlyMode, setPenOnlyMode] = useState(false); // 애플펜슬/S펜 감지 시 자동 활성화 (손바닥 터치 무시)
-  const [showTouchPasteBox, setShowTouchPasteBox] = useState(false); // iPad Chrome 등 clipboard.read 제한 브라우저용 터치 붙여넣기 칸
+  const [penOnlyMode, setPenOnlyMode] = useState(false); // 애플펜슬/S펜 감지 시 자동 ON
+  const [showTouchPasteBox, setShowTouchPasteBox] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
 
-  // Drawing & Background state refs (모두 가로폭 CW = 1.0 기준 1:1 정방형 좌표계 사용 -> 모바일/아이패드 비율 왜곡 0%)
+  // 모두 가로폭 CW = 1.0 기준 1:1 정방형 좌표계 사용 -> 화면 비율 왜곡 0%, 아래 여백 확장 시 기존 그림·필기 고정!
   const strokesRef = useRef([]);
   const baseImageRef = useRef(null);
-  const bgLayoutRef = useRef({ x: 0.05, y: 0.02, wNorm: 0.9 }); // CW 기준 정규화 좌표
+  const bgCropRef = useRef({ left: 0, top: 0, right: 1, bottom: 1 }); // 원본 이미지 내 자르기 영역 [0..1]
+  const bgLayoutRef = useRef({ x: 0.05, y: 0.02, wNorm: 0.9 }); // CW 대비 정규화 위치·폭
   const bgDragRef = useRef(null);
   const isDrawingRef = useRef(false);
   const currentStrokeRef = useRef(null);
 
   const showMsg = (text, isErr = false) => setMsg({ text, isErr });
 
-  // 이미지의 최대 contain 폭(CW 대비 비율) 계산
-  const getMaxContainWNorm = useCallback((CW, CH, img) => {
+  // 현재 자르기(crop)가 반영된 유효 이미지 원본 픽셀 영역 및 종횡비 계산
+  const getCroppedSourceRect = useCallback((img, crop = bgCropRef.current) => {
+    if (!img || !img.naturalWidth || !img.naturalHeight) {
+      return { sx: 0, sy: 0, sw: 1, sh: 1, aspect: 1 };
+    }
+    const sx = crop.left * img.naturalWidth;
+    const sy = crop.top * img.naturalHeight;
+    const sw = Math.max(8, (crop.right - crop.left) * img.naturalWidth);
+    const sh = Math.max(8, (crop.bottom - crop.top) * img.naturalHeight);
+    return { sx, sy, sw, sh, aspect: sh / sw };
+  }, []);
+
+  const getMaxContainWNorm = useCallback((CW, CH, img, crop = bgCropRef.current) => {
     if (!img || !img.naturalWidth || !img.naturalHeight) return 1;
     const safeW = CW || 1;
     const safeH = CH || 1;
     const aspectH = safeH / safeW;
-    const imgAspect = img.naturalHeight / img.naturalWidth;
-    return Math.min(1.0, aspectH / imgAspect);
-  }, []);
+    const { aspect } = getCroppedSourceRect(img, crop);
+    return Math.min(1.0, aspectH / aspect);
+  }, [getCroppedSourceRect]);
 
-  // 배경 사진 배치 프리셋 적용 ('top': 상단+아래 풀이여백, 'left': 좌측+우측 풀이여백, 'full': 화면 꽉차게)
-  const applyBgPreset = useCallback((presetName, targetImg = null) => {
+  // 배경 사진 배치 프리셋 ('top': 상단+아래 여백, 'left': 좌측+우측 여백, 'full': 꽉차게)
+  const applyBgPreset = useCallback((presetName, targetImg = null, customCrop = null) => {
     const img = targetImg || baseImageRef.current;
+    const crop = customCrop || bgCropRef.current;
     const canvas = canvasRef.current;
     if (!img || !img.naturalWidth || !img.naturalHeight) return;
 
     const CW = canvas?.width || 800;
     const CH = canvas?.height || 600;
     const aspectH = CH / CW;
-    const imgAspect = img.naturalHeight / img.naturalWidth;
-    const maxWNorm = getMaxContainWNorm(CW, CH, img);
+    const { aspect: imgAspect } = getCroppedSourceRect(img, crop);
+    const maxWNorm = getMaxContainWNorm(CW, CH, img, crop);
 
     let wNorm;
     let x;
     let y;
 
     if (presetName === 'left') {
-      wNorm = Math.min(0.48, (aspectH * 0.92) / imgAspect);
+      wNorm = Math.min(0.48, (aspectH * 0.90) / imgAspect);
       const hNorm = wNorm * imgAspect;
       x = 0.02;
       y = Math.max(0.02, (aspectH - hNorm) / 2);
     } else if (presetName === 'full') {
-      wNorm = maxWNorm * 0.96;
+      wNorm = maxWNorm * 0.95;
       const hNorm = wNorm * imgAspect;
       x = (1.0 - wNorm) / 2;
       y = Math.max(0.01, (aspectH - hNorm) / 2);
     } else {
-      // 기본 'top': 아이패드 굿노트처럼 캡처 문제를 상단에 두고 아래쪽에 넉넉한 풀이 여백 확보!
-      wNorm = Math.min(0.90, (aspectH * 0.54) / imgAspect);
+      // 기본 'top': 사진을 상단에 깔끔히 두고 아래쪽에 풀이 여백 확보
+      wNorm = Math.min(0.90, (aspectH * 0.52) / imgAspect);
       x = (1.0 - wNorm) / 2;
       y = Math.min(0.025, aspectH * 0.02);
     }
 
     bgLayoutRef.current = { x, y, wNorm };
-    const pct = Math.max(20, Math.min(130, Math.round((wNorm / (maxWNorm || 1)) * 100)));
+    const pct = Math.max(20, Math.min(150, Math.round((wNorm / (maxWNorm || 1)) * 100)));
     setBgScalePct(pct);
     setBgPreset(presetName);
-  }, [getMaxContainWNorm]);
+  }, [getCroppedSourceRect, getMaxContainWNorm]);
 
-  // 배경 캔버스 렌더링 (showGuide=true 이면 '✋ 사진 이동' 모드일 때 파란 점선 테두리 표시, 내보내기 시에는 false)
+  // 배경 캔버스 렌더링 (showGuide=true 이면 위치이동·모서리크기·상하좌우 여백자르기 핸들 표시, 제출 내보내기 시에는 false)
   const drawBgToContext = useCallback((ctx, CW, CH, showGuide = false) => {
     const baseImg = baseImageRef.current;
     if (!baseImg || !baseImg.naturalWidth || !baseImg.naturalHeight) return;
 
+    const crop = bgCropRef.current;
+    const { sx, sy, sw, sh, aspect } = getCroppedSourceRect(baseImg, crop);
     const layout = bgLayoutRef.current;
-    const imgAspect = baseImg.naturalHeight / baseImg.naturalWidth;
     const drawW = layout.wNorm * CW;
-    const drawH = drawW * imgAspect;
+    const drawH = drawW * aspect;
     const drawX = layout.x * CW;
     const drawY = layout.y * CW;
 
-    ctx.drawImage(baseImg, drawX, drawY, drawW, drawH);
+    ctx.drawImage(baseImg, sx, sy, sw, sh, drawX, drawY, drawW, drawH);
 
     if (showGuide) {
       ctx.save();
+      // 바깥 테두리 점선
       ctx.strokeStyle = '#2563EB';
       ctx.lineWidth = Math.max(2, CW * 0.003);
       ctx.setLineDash([8, 6]);
       ctx.strokeRect(drawX, drawY, drawW, drawH);
+      ctx.setLineDash([]);
+
+      // 1) 상·하·좌·우 4변 주황색 여백 자르기(Crop) 바 핸들
+      const barLen = Math.max(22, Math.min(52, Math.min(drawW, drawH) * 0.28));
+      const barThick = Math.max(6, CW * 0.009);
+      const drawEdgeBar = (bx, by, bw, bh) => {
+        ctx.fillStyle = '#F97316';
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, barThick / 2);
+        else ctx.rect(bx, by, bw, bh);
+        ctx.fill();
+        ctx.stroke();
+      };
+      // 상(N), 하(S), 좌(W), 우(E)
+      drawEdgeBar(drawX + drawW / 2 - barLen / 2, drawY - barThick / 2, barLen, barThick);
+      drawEdgeBar(drawX + drawW / 2 - barLen / 2, drawY + drawH - barThick / 2, barLen, barThick);
+      drawEdgeBar(drawX - barThick / 2, drawY + drawH / 2 - barLen / 2, barThick, barLen);
+      drawEdgeBar(drawX + drawW - barThick / 2, drawY + drawH / 2 - barLen / 2, barThick, barLen);
+
+      // 2) 네 모서리 파란색 크기 조절(Resize) 원형 핸들
+      const r = Math.max(8, CW * 0.012);
+      const corners = [
+        [drawX, drawY],
+        [drawX + drawW, drawY],
+        [drawX, drawY + drawH],
+        [drawX + drawW, drawY + drawH],
+      ];
+      for (const [cx, cy] of corners) {
+        ctx.fillStyle = '#2563EB';
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
       ctx.restore();
     }
-  }, []);
+  }, [getCroppedSourceRect]);
 
-  // 필기 레이어(투명 캔버스)에만 펜/지우개 렌더링 -> 지우개(destination-out)가 배경 사진은 절대 지우지 않고 펜 필기만 지움!
+  // 필기 레이어(투명 캔버스)에만 펜/지우개 렌더링 -> 지우개가 배경 사진은 절대 건드리지 않음
   const drawStroke = useCallback((ctx, s, CW) => {
     if (!s || !s.points || s.points.length === 0) return;
     ctx.save();
@@ -201,7 +257,7 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
       cancelAnimationFrame(raf);
       if (ro) ro.disconnect();
     };
-  }, [syncCanvasSize, isExpanded]);
+  }, [syncCanvasSize, isExpanded, canvasHeightPx]);
 
   const handleUndo = () => {
     if (strokesRef.current.length === 0) return;
@@ -212,6 +268,7 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
   const clearCanvas = () => {
     strokesRef.current = [];
     baseImageRef.current = null;
+    bgCropRef.current = { left: 0, top: 0, right: 1, bottom: 1 };
     setHasBaseImage(false);
     setMoveBgMode(false);
     redraw();
@@ -220,23 +277,116 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
 
   const clearBackgroundOnly = () => {
     baseImageRef.current = null;
+    bgCropRef.current = { left: 0, top: 0, right: 1, bottom: 1 };
     setHasBaseImage(false);
     setMoveBgMode(false);
     redraw();
     showMsg('배경 이미지만 제거되었습니다. (작성한 필기는 그대로 유지됩니다)');
   };
 
+  // 🪄 사진 바깥의 불필요한 흰색/단색 여백 자동 감지·제거
+  const handleAutoTrimMargins = () => {
+    const img = baseImageRef.current;
+    if (!img || !img.naturalWidth || !img.naturalHeight) return;
+
+    try {
+      const sampleW = Math.min(360, img.naturalWidth);
+      const sampleH = Math.max(1, Math.round((img.naturalHeight / img.naturalWidth) * sampleW));
+      const tmp = document.createElement('canvas');
+      tmp.width = sampleW;
+      tmp.height = sampleH;
+      const tctx = tmp.getContext('2d');
+      tctx.fillStyle = '#FFFFFF';
+      tctx.fillRect(0, 0, sampleW, sampleH);
+      tctx.drawImage(img, 0, 0, sampleW, sampleH);
+      const { data } = tctx.getImageData(0, 0, sampleW, sampleH);
+
+      const isRowBlank = (y) => {
+        let minL = 255;
+        let maxL = 0;
+        let nonWhite = 0;
+        for (let x = 2; x < sampleW - 2; x++) {
+          const idx = (y * sampleW + x) * 4;
+          const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+          if (lum < minL) minL = lum;
+          if (lum > maxL) maxL = lum;
+          if (lum < 238) nonWhite++;
+        }
+        return nonWhite <= Math.max(2, sampleW * 0.01) || (maxL - minL < 16);
+      };
+
+      const isColBlank = (x, topY, botY) => {
+        let minL = 255;
+        let maxL = 0;
+        let nonWhite = 0;
+        const span = Math.max(1, botY - topY + 1);
+        for (let y = topY; y <= botY; y++) {
+          const idx = (y * sampleW + x) * 4;
+          const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+          if (lum < minL) minL = lum;
+          if (lum > maxL) maxL = lum;
+          if (lum < 238) nonWhite++;
+        }
+        return nonWhite <= Math.max(2, span * 0.01) || (maxL - minL < 16);
+      };
+
+      let top = 0;
+      while (top < sampleH - 20 && isRowBlank(top)) top++;
+      let bottom = sampleH - 1;
+      while (bottom > top + 20 && isRowBlank(bottom)) bottom--;
+      let left = 0;
+      while (left < sampleW - 20 && isColBlank(left, top, bottom)) left++;
+      let right = sampleW - 1;
+      while (right > left + 20 && isColBlank(right, top, bottom)) right--;
+
+      const padX = Math.round(sampleW * 0.02);
+      const padY = Math.round(sampleH * 0.02);
+      const nextCrop = {
+        left: Math.max(0, (left - padX) / sampleW),
+        top: Math.max(0, (top - padY) / sampleH),
+        right: Math.min(1, (right + 1 + padX) / sampleW),
+        bottom: Math.min(1, (bottom + 1 + padY) / sampleH),
+      };
+
+      if (nextCrop.right - nextCrop.left < 0.1 || nextCrop.bottom - nextCrop.top < 0.1) {
+        showMsg('자동으로 잘라낼 바깥 여백이 없습니다. 주황색 테두리 막대를 직접 드래그해 잘라보세요!');
+        return;
+      }
+
+      bgCropRef.current = nextCrop;
+      setIsCropped(true);
+      applyBgPreset(bgPreset === 'custom' ? 'top' : bgPreset, img, nextCrop);
+      redrawBg();
+      showMsg('🪄 사진 바깥의 불필요한 여백을 자동으로 깔끔하게 잘라냈습니다!');
+    } catch {
+      showMsg('주황색 상·하·좌·우 막대를 드래그하면 원하는 만큼 여백을 자를 수 있습니다.');
+    }
+  };
+
+  const handleResetCrop = () => {
+    const resetCrop = { left: 0, top: 0, right: 1, bottom: 1 };
+    bgCropRef.current = resetCrop;
+    setIsCropped(false);
+    applyBgPreset(bgPreset === 'custom' ? 'top' : bgPreset, null, resetCrop);
+    redrawBg();
+    showMsg('사진 자르기(여백)를 원본 상태로 되돌렸습니다.');
+  };
+
   const loadDataUrlAsBaseImage = useCallback((dataUrl) => {
     if (!dataUrl) return;
     const img = new Image();
     img.onload = () => {
+      const initialCrop = { left: 0, top: 0, right: 1, bottom: 1 };
       baseImageRef.current = img;
+      bgCropRef.current = initialCrop;
+      setIsCropped(false);
       setHasBaseImage(true);
-      setMoveBgMode(false);
       setShowTouchPasteBox(false);
-      applyBgPreset('top', img);
+      // 사진 삽입 직후 바로 위치·크기·여백을 조절할 수 있도록 편집 모드로 시작! (펜을 누르면 즉시 필기 전환)
+      setMoveBgMode(true);
+      applyBgPreset('top', img, initialCrop);
       redraw();
-      showMsg('📌 캡처 이미지가 삽입되었습니다! 아래 여백이나 그림 위에 바로 필기하세요. (지우개는 필기만 지웁니다)');
+      showMsg('📐 사진을 드래그해 위치 이동, 파란 모서리로 크기 조절, 주황 막대로 여백 자르기 후 [✅ 확정(필기 시작)] 또는 [✏️ 펜]을 누르세요!');
     };
     img.onerror = () => showMsg('이미지를 불러오지 못했습니다.', true);
     img.src = dataUrl;
@@ -263,12 +413,11 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
         return true;
       }
     } catch {
-      // 외부 CORS 차단 시 안내
+      // 외부 CORS 차단 시 무시
     }
     return false;
   }, [loadBlobAsBaseImage, loadDataUrlAsBaseImage]);
 
-  // 클립보드 이벤트(DataTransfer)에서 이미지 추출 (PC Ctrl+V, iPad Cmd+V, 3손가락 붙여넣기, 터치 붙여넣기 칸 공용)
   const extractImageFromClipboardData = useCallback(async (clipboardData) => {
     if (!clipboardData) return false;
 
@@ -304,7 +453,6 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
     return false;
   }, [loadBlobAsBaseImage, tryLoadUrlOrHtmlImage]);
 
-  // 전역 Ctrl+V / iPad Cmd+V / 3손가락 제스처 붙여넣기 지원
   useEffect(() => {
     const handleWindowPaste = async (e) => {
       const handled = await extractImageFromClipboardData(e.clipboardData);
@@ -316,7 +464,6 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
     return () => window.removeEventListener('paste', handleWindowPaste);
   }, [extractImageFromClipboardData]);
 
-  // 아이패드 Safari & PC 버튼 붙여넣기 (WebKit 사용자 제스처 유지를 위해 첫 줄에서 즉시 clipboard.read 호출!)
   const handlePasteButtonClick = async () => {
     try {
       if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
@@ -326,7 +473,6 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
         return;
       }
 
-      // 주의: Safari/iPadOS에서는 클릭 직후 동기적으로 clipboard.read()를 호출해야 네이티브 [붙여넣기] 팝업이 뜹니다!
       const clipItems = await navigator.clipboard.read();
       for (const item of clipItems) {
         const imgType = item.types.find((t) => t.startsWith('image/'));
@@ -345,16 +491,14 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
           }
         }
       }
-      showMsg('클립보드에 복사된 캡처 이미지가 없습니다. 아이패드 캡처 후 [복사 및 삭제]를 먼저 눌러주세요.', true);
+      showMsg('클립보드에 복사된 캡처 이미지가 없습니다. 캡처 후 [복사 및 삭제]를 먼저 눌러주세요.', true);
     } catch {
-      // iPad Chrome(CriOS) 또는 인앱 브라우저에서 clipboard.read가 차단된 경우 터치 붙여넣기 칸 자동 오픈!
       setShowTouchPasteBox(true);
       setTimeout(() => touchPasteBoxRef.current?.focus(), 50);
       showMsg('📲 아래 노란 붙여넣기 칸을 터치(또는 길게 터치)하여 [붙여넣기]를 눌러주세요!');
     }
   };
 
-  // iPad 터치 붙여넣기 칸에 WebKit이 <img> 태그를 직접 삽입한 경우까지 완벽 포착
   const handleTouchPasteBoxInput = async (e) => {
     const el = e.currentTarget;
     const imgEl = el.querySelector('img');
@@ -375,7 +519,6 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
     e.target.value = '';
   };
 
-  // 아이패드 캡처 미리보기 드래그 & Split View 드래그 앤 드롭 완벽 지원
   const handleCanvasDrop = async (e) => {
     e.preventDefault();
     setIsDragOver(false);
@@ -430,7 +573,7 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
     setBgPreset('custom');
 
     const maxWNorm = getMaxContainWNorm(canvas.width, canvas.height, img);
-    const imgAspect = img.naturalHeight / img.naturalWidth;
+    const { aspect: imgAspect } = getCroppedSourceRect(img);
     const prev = bgLayoutRef.current;
     const prevHNorm = prev.wNorm * imgAspect;
     const cx = prev.x + prev.wNorm / 2;
@@ -440,7 +583,7 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
     const nextHNorm = nextWNorm * imgAspect;
     bgLayoutRef.current = {
       x: cx - nextWNorm / 2,
-      y: Math.max(0, cy - nextHNorm / 2),
+      y: cy - nextHNorm / 2,
       wNorm: nextWNorm,
     };
     redrawBg();
@@ -458,13 +601,41 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
     };
   };
 
+  // 사진 편집 모드에서 터치/클릭한 위치가 모서리(크기 조절), 변(여백 자르기), 내부(위치 이동) 중 어디인지 판별
+  const detectPhotoHandle = (nx, ny, rectW) => {
+    const img = baseImageRef.current;
+    if (!img) return 'move';
+    const { aspect } = getCroppedSourceRect(img);
+    const { x, y, wNorm } = bgLayoutRef.current;
+    const hNorm = wNorm * aspect;
+
+    // 터치 환경에서도 잘 잡히도록 24px 반경 판정
+    const hit = 24 / Math.max(200, rectW || 400);
+
+    const near = (ax, ay) => Math.hypot(nx - ax, ny - ay) <= hit * 1.15;
+    // 1. 4개 모서리 우선 판정 (비율 유지 크기 조절)
+    if (near(x, y)) return 'corner-nw';
+    if (near(x + wNorm, y)) return 'corner-ne';
+    if (near(x, y + hNorm)) return 'corner-sw';
+    if (near(x + wNorm, y + hNorm)) return 'corner-se';
+
+    // 2. 상·하·좌·우 4개 변 중앙 영역 판정 (여백 자르기 Crop)
+    const inMidX = nx >= x + wNorm * 0.22 && nx <= x + wNorm * 0.78;
+    const inMidY = ny >= y + hNorm * 0.22 && ny <= y + hNorm * 0.78;
+    if (inMidX && Math.abs(ny - y) <= hit) return 'crop-n';
+    if (inMidX && Math.abs(ny - (y + hNorm)) <= hit) return 'crop-s';
+    if (inMidY && Math.abs(nx - x) <= hit) return 'crop-w';
+    if (inMidY && Math.abs(nx - (x + wNorm)) <= hit) return 'crop-e';
+
+    // 3. 그 외에는 사진 위치 이동
+    return 'move';
+  };
+
   const onPointerDown = (e) => {
-    // 애플펜슬 / S펜이 감지되면 자동으로 손바닥 무시(펜 전용 모드) 활성화!
     if (e.pointerType === 'pen' && !penOnlyMode) {
       setPenOnlyMode(true);
     }
 
-    // 펜 전용(손바닥 무시) 모드에서 손바닥/손가락 터치는 사진 이동 모드가 아닐 때 무시
     if (penOnlyMode && e.pointerType === 'touch' && !moveBgMode) {
       return;
     }
@@ -478,16 +649,23 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
       // ignore
     }
 
-    // ✋ 사진 위치 이동 모드일 때: 펜 필기 대신 배경 사진을 드래그 이동!
+    // 📐 사진 위치·크기·여백 편집 모드일 때
     if (moveBgMode && baseImageRef.current) {
       const r = canvas.getBoundingClientRect();
+      const pt = getNormalizedPoint(e);
+      const handleType = detectPhotoHandle(pt.nx, pt.ny, r.width);
+      const { aspect } = getCroppedSourceRect(baseImageRef.current);
+
       bgDragRef.current = {
         pointerId: e.pointerId,
+        handleType,
         startClientX: e.clientX,
         startClientY: e.clientY,
         rectW: r.width || 1,
-        startX: bgLayoutRef.current.x,
-        startY: bgLayoutRef.current.y,
+        startLayout: { ...bgLayoutRef.current, hNorm: bgLayoutRef.current.wNorm * aspect },
+        startCrop: { ...bgCropRef.current },
+        croppedAspect: aspect,
+        rawImgAspect: baseImageRef.current.naturalHeight / baseImageRef.current.naturalWidth,
       };
       return;
     }
@@ -515,11 +693,70 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
       const drag = bgDragRef.current;
       const dxNorm = (e.clientX - drag.startClientX) / drag.rectW;
       const dyNorm = (e.clientY - drag.startClientY) / drag.rectW;
-      bgLayoutRef.current = {
-        ...bgLayoutRef.current,
-        x: drag.startX + dxNorm,
-        y: drag.startY + dyNorm,
-      };
+      const { startLayout, startCrop, handleType, croppedAspect, rawImgAspect } = drag;
+
+      if (handleType === 'move') {
+        bgLayoutRef.current = {
+          ...bgLayoutRef.current,
+          x: startLayout.x + dxNorm,
+          y: startLayout.y + dyNorm,
+        };
+      } else if (handleType.startsWith('corner-')) {
+        // 네 모서리 드래그: 비율을 유지하면서 크기 조절
+        const minW = 0.12;
+        const maxW = 1.6;
+        if (handleType === 'corner-se') {
+          const nextW = Math.max(minW, Math.min(maxW, startLayout.wNorm + dxNorm));
+          bgLayoutRef.current = { x: startLayout.x, y: startLayout.y, wNorm: nextW };
+        } else if (handleType === 'corner-sw') {
+          const rightX = startLayout.x + startLayout.wNorm;
+          const nextW = Math.max(minW, Math.min(maxW, startLayout.wNorm - dxNorm));
+          bgLayoutRef.current = { x: rightX - nextW, y: startLayout.y, wNorm: nextW };
+        } else if (handleType === 'corner-ne') {
+          const bottomY = startLayout.y + startLayout.hNorm;
+          const nextW = Math.max(minW, Math.min(maxW, startLayout.wNorm + dxNorm));
+          const nextH = nextW * croppedAspect;
+          bgLayoutRef.current = { x: startLayout.x, y: bottomY - nextH, wNorm: nextW };
+        } else if (handleType === 'corner-nw') {
+          const rightX = startLayout.x + startLayout.wNorm;
+          const bottomY = startLayout.y + startLayout.hNorm;
+          const nextW = Math.max(minW, Math.min(maxW, startLayout.wNorm - dxNorm));
+          const nextH = nextW * croppedAspect;
+          bgLayoutRef.current = { x: rightX - nextW, y: bottomY - nextH, wNorm: nextW };
+        }
+        const canvas = canvasRef.current;
+        if (canvas && baseImageRef.current) {
+          const maxWNorm = getMaxContainWNorm(canvas.width, canvas.height, baseImageRef.current);
+          setBgScalePct(Math.max(20, Math.min(160, Math.round((bgLayoutRef.current.wNorm / (maxWNorm || 1)) * 100))));
+        }
+      } else if (handleType.startsWith('crop-')) {
+        // 상·하·좌·우 주황 막대 드래그: 사진 배율은 그대로 고정한 채 여백만 깔끔하게 잘라내기(Crop)!
+        const fullW = startLayout.wNorm / Math.max(0.05, startCrop.right - startCrop.left);
+        const fullH = fullW * rawImgAspect;
+        const minSpan = 0.08;
+
+        if (handleType === 'crop-n') {
+          const nextTop = Math.max(0, Math.min(startCrop.bottom - minSpan, startCrop.top + dyNorm / fullH));
+          const actualDy = (nextTop - startCrop.top) * fullH;
+          bgCropRef.current = { ...startCrop, top: nextTop };
+          bgLayoutRef.current = { ...startLayout, y: startLayout.y + actualDy };
+        } else if (handleType === 'crop-s') {
+          const nextBottom = Math.min(1, Math.max(startCrop.top + minSpan, startCrop.bottom + dyNorm / fullH));
+          bgCropRef.current = { ...startCrop, bottom: nextBottom };
+        } else if (handleType === 'crop-w') {
+          const nextLeft = Math.max(0, Math.min(startCrop.right - minSpan, startCrop.left + dxNorm / fullW));
+          const actualDx = (nextLeft - startCrop.left) * fullW;
+          const nextWNorm = fullW * (startCrop.right - nextLeft);
+          bgCropRef.current = { ...startCrop, left: nextLeft };
+          bgLayoutRef.current = { x: startLayout.x + actualDx, y: startLayout.y, wNorm: nextWNorm };
+        } else if (handleType === 'crop-e') {
+          const nextRight = Math.min(1, Math.max(startCrop.left + minSpan, startCrop.right + dxNorm / fullW));
+          const nextWNorm = fullW * (nextRight - startCrop.left);
+          bgCropRef.current = { ...startCrop, right: nextRight };
+          bgLayoutRef.current = { x: startLayout.x, y: startLayout.y, wNorm: nextWNorm };
+        }
+      }
+
       setBgPreset('custom');
       redrawBg();
       return;
@@ -540,6 +777,10 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
 
   const onPointerUp = (e) => {
     if (bgDragRef.current && (!e || bgDragRef.current.pointerId === e.pointerId)) {
+      if (bgDragRef.current.handleType?.startsWith('crop-')) {
+        const c = bgCropRef.current;
+        setIsCropped(c.left > 0.005 || c.top > 0.005 || c.right < 0.995 || c.bottom < 0.995);
+      }
       bgDragRef.current = null;
     }
     isDrawingRef.current = false;
@@ -652,7 +893,7 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
     }
   };
 
-  // 깨끗한 배경+필기 합본 캔버스 생성 (파란 이동 가이드선 제외)
+  // 깨끗한 배경+필기 합본 생성 (편집 핸들 제외)
   const buildCompositeCanvas = (inkCanvas, hasBg, hasInk) => {
     const compositeCanvas = document.createElement('canvas');
     compositeCanvas.width = inkCanvas.width;
@@ -682,7 +923,6 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
       return;
     }
 
-    // OCR용 캔버스: 펜 필기가 있으면 배경 사진은 빼고 투명 필기 레이어(inkCanvas)만 흰 바탕에 합성!
     const ocrCanvas = document.createElement('canvas');
     ocrCanvas.width = inkCanvas.width;
     ocrCanvas.height = inkCanvas.height;
@@ -696,10 +936,10 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
     }
     const base64ForOcr = ocrCanvas.toDataURL('image/jpeg', 0.9);
 
-    // 제출 미리보기용 캔버스: 배경 사진 + 펜 필기 합본 보존 (선생님 확인용)
     const compositeCanvas = buildCompositeCanvas(inkCanvas, hasBg, hasInk);
 
     setIsRecognizing(true);
+    setMoveBgMode(false);
     showMsg(hasInk && hasBg
       ? '⚡ 배경 캡처는 제외하고 작성한 손글씨 필기만 LaTeX 수식으로 변환 중입니다...'
       : '⚡ 필기를 순수 LaTeX 수식으로 변환 중입니다...');
@@ -730,7 +970,7 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
     }
   };
 
-  // 2. ✍️ 필기 넣기 (배경 사진 + 그린 손글씨 합본 그대로 삽입)
+  // 2. ✍️ 필기 넣기
   const handleDirectInsert = () => {
     const inkCanvas = canvasRef.current;
     if (!inkCanvas) return;
@@ -743,6 +983,7 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
       return;
     }
 
+    setMoveBgMode(false);
     const exportCanvas = buildCompositeCanvas(inkCanvas, hasBg, hasInk);
     onInsert(exportCanvas.toDataURL('image/png'), null);
   };
@@ -946,7 +1187,7 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
               max={eraser ? '50' : '18'}
               value={eraser ? eraserSize : penSize}
               onChange={(e) => (eraser ? setEraserSize(Number(e.target.value)) : setPenSize(Number(e.target.value)))}
-              style={{ width: '90px' }}
+              style={{ width: '85px' }}
             />
           </div>
 
@@ -1001,67 +1242,92 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
             </div>
           )}
 
-          {/* 아이패드 굿노트 스타일 배경 사진 배치·이동·크기 조절 바 */}
+          {/* 📐 사진 위치 이동 · 모서리 크기 조절 · 상하좌우 여백 자르기 컨트롤 바 */}
           {hasBaseImage && (
             <div style={{
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
               flexWrap: 'wrap',
-              backgroundColor: '#F1F5F9',
-              border: '1px solid #CBD5E1',
+              backgroundColor: moveBgMode ? '#EFF6FF' : '#F1F5F9',
+              border: moveBgMode ? '1.5px solid #3B82F6' : '1px solid #CBD5E1',
               borderRadius: '8px',
-              padding: '6px 10px'
+              padding: '7px 10px'
             }}>
-              <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#334155' }}>🖼️ 사진 배치:</span>
               <button
                 type="button"
-                onClick={() => { setMoveBgMode(false); applyBgPreset('top'); redrawBg(); }}
-                className={`mathink-tool ${bgPreset === 'top' && !moveBgMode ? 'active' : ''}`}
+                onClick={() => setMoveBgMode((v) => !v)}
+                className="mathink-tool"
+                style={{
+                  fontSize: '12.5px',
+                  padding: '5px 10px',
+                  backgroundColor: moveBgMode ? '#2563EB' : '#FFFFFF',
+                  borderColor: '#2563EB',
+                  color: moveBgMode ? '#FFFFFF' : '#1D4ED8',
+                  fontWeight: 'bold'
+                }}
+              >
+                {moveBgMode ? '✅ 위치·여백 확정 (필기 시작)' : '📐 사진 위치·여백 조절'}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleAutoTrimMargins}
+                className="mathink-tool"
+                style={{ fontSize: '12px', padding: '4px 8px', backgroundColor: '#FFF7ED', borderColor: '#FB923C', color: '#C2410C' }}
+                title="캡처 사진 바깥의 불필요한 흰 여백을 자동으로 잘라냅니다"
+              >
+                🪄 흰여백 자동제거
+              </button>
+
+              {isCropped && (
+                <button
+                  type="button"
+                  onClick={handleResetCrop}
+                  className="mathink-tool"
+                  style={{ fontSize: '12px', padding: '4px 8px' }}
+                  title="잘라낸 여백을 원본으로 되돌립니다"
+                >
+                  ↺ 자르기 복원
+                </button>
+              )}
+
+              <div style={{ borderLeft: '1px solid #cbd5e1', height: '18px', margin: '0 2px' }}></div>
+
+              <button
+                type="button"
+                onClick={() => { applyBgPreset('top'); redrawBg(); }}
+                className={`mathink-tool ${bgPreset === 'top' ? 'active' : ''}`}
                 style={{ fontSize: '12px', padding: '4px 8px' }}
               >
                 ⬆️ 상단(아래 여백)
               </button>
               <button
                 type="button"
-                onClick={() => { setMoveBgMode(false); applyBgPreset('left'); redrawBg(); }}
-                className={`mathink-tool ${bgPreset === 'left' && !moveBgMode ? 'active' : ''}`}
+                onClick={() => { applyBgPreset('left'); redrawBg(); }}
+                className={`mathink-tool ${bgPreset === 'left' ? 'active' : ''}`}
                 style={{ fontSize: '12px', padding: '4px 8px' }}
               >
                 ⬅️ 좌측(우측 여백)
               </button>
               <button
                 type="button"
-                onClick={() => { setMoveBgMode(false); applyBgPreset('full'); redrawBg(); }}
-                className={`mathink-tool ${bgPreset === 'full' && !moveBgMode ? 'active' : ''}`}
+                onClick={() => { applyBgPreset('full'); redrawBg(); }}
+                className={`mathink-tool ${bgPreset === 'full' ? 'active' : ''}`}
                 style={{ fontSize: '12px', padding: '4px 8px' }}
               >
                 ⛶ 꽉차게
-              </button>
-              <button
-                type="button"
-                onClick={() => setMoveBgMode((v) => !v)}
-                className={`mathink-tool ${moveBgMode ? 'active' : ''}`}
-                style={{
-                  fontSize: '12px',
-                  padding: '4px 8px',
-                  backgroundColor: moveBgMode ? '#DBEAFE' : '#fff',
-                  borderColor: moveBgMode ? '#2563EB' : '#cbd5e1',
-                  color: moveBgMode ? '#1D4ED8' : '#334155'
-                }}
-              >
-                {moveBgMode ? '✋ 사진 이동중 (완료시 펜 클릭)' : '✋ 사진 이동'}
               </button>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <span style={{ fontSize: '12px', color: '#475569' }}>크기 {bgScalePct}%</span>
                 <input
                   type="range"
-                  min="25"
-                  max="130"
+                  min="20"
+                  max="150"
                   value={bgScalePct}
                   onChange={(e) => handleBgScaleChange(e.target.value)}
-                  style={{ width: '80px' }}
+                  style={{ width: '75px' }}
                 />
               </div>
 
@@ -1076,6 +1342,12 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
               >
                 ✕ 배경만 제거
               </button>
+
+              {moveBgMode && (
+                <div style={{ width: '100%', fontSize: '11.5px', color: '#1E40AF', fontWeight: 600, marginTop: '2px' }}>
+                  💡 <b>사진 안쪽 드래그</b>: 위치 이동 &nbsp;|&nbsp; <b style={{ color: '#2563EB' }}>● 파란 모서리</b>: 크기 조절 &nbsp;|&nbsp; <b style={{ color: '#EA580C' }}>▬ 주황 막대(상·하·좌·우)</b>: 사진 여백 직접 자르기
+                </div>
+              )}
             </div>
           )}
 
@@ -1108,7 +1380,10 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
               onPointerUp={onPointerUp}
               onPointerCancel={onPointerUp}
               className="mathink-draw-canvas"
-              style={{ cursor: moveBgMode ? 'grab' : 'crosshair' }}
+              style={{
+                cursor: moveBgMode ? 'move' : 'crosshair',
+                ...(!isExpanded ? { height: `${canvasHeightPx}px` } : {}),
+              }}
             />
             {isDragOver && (
               <div style={{
@@ -1128,6 +1403,32 @@ export default function MathInkComponent({ onInsert, onCancel, geminiApiKey, aiC
               </div>
             )}
           </div>
+
+          {/* 하단 종이 풀이 여백 확장 바 (기본 창 모드에서 아래쪽 빈 풀이 공간을 노트처럼 계속 늘릴 수 있음!) */}
+          {!isExpanded && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '6px' }}>
+              <span style={{ fontSize: '12px', color: '#64748B' }}>📄 종이 세로 여백:</span>
+              {canvasHeightPx > 340 && (
+                <button
+                  type="button"
+                  onClick={() => setCanvasHeightPx((h) => Math.max(320, h - 180))}
+                  className="mathink-tool"
+                  style={{ fontSize: '12px', padding: '3px 8px' }}
+                >
+                  ➖ 여백 줄이기
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCanvasHeightPx((h) => Math.min(1320, h + 200))}
+                className="mathink-tool"
+                style={{ fontSize: '12px', padding: '3px 9px', backgroundColor: '#F8FAFC', borderColor: '#94A3B8' }}
+                title="기존 사진과 필기는 그대로 둔 채 아래쪽 풀이 공간만 더 넓힙니다"
+              >
+                ➕ 아래 풀이여백 늘리기
+              </button>
+            </div>
+          )}
 
           {msg.text && (
             <p className={`mathink-msg ${msg.isErr ? 'err' : ''}`} style={{ textAlign: 'center', margin: '2px 0', fontSize: '12.5px', fontWeight: 'bold' }}>
