@@ -79,7 +79,7 @@ const BUILTIN_DEEPSEEK_KEY = '';
 const DEFAULT_DEEPSEEK_KEY = import.meta.env.VITE_DEEPSEEK_API_KEY || '';
 const BUILTIN_OPENROUTER_KEY = '';
 const DEFAULT_OPENROUTER_KEY = import.meta.env.VITE_OPENROUTER_API_KEY || '';
-const GAS_GRADE_PROXY_URL = 'https://script.google.com/macros/s/AKfycbyOmdV6OgnK-uobH27NeIEE59aAWWxDEhNpkkoWKzHhbpV-uS09csrwB2GshXCOs385/exec';
+const GAS_GRADE_PROXY_URL = 'https://script.google.com/macros/s/AKfycbxHghqHrqQMU_lBa8tTlXqT0IYKuuSNT7J-apCXuZS8h7Aw0wwz81xPc1qOHm6jHfKP/exec';
 
 export const callGasOcrProxy = async (prompt, imageInput = null, mimeType = 'image/jpeg') => {
   const fullDataUrl = imageInput ? await normalizeImageToBase64(imageInput, mimeType) : '';
