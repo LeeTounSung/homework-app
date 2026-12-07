@@ -49,7 +49,7 @@ const formatKoreanDuration = (totalSec) => {
 };
 
 // Google Sheets Apps Script 웹 앱 URL (배포 후 아래 문자열에 붙여넣으면 자동 클라우드 동기화)
-const STUDY_TIMER_SYNC_URL = 'https://script.google.com/macros/s/AKfycbz2567KxH5O9wP8G0LvUznSs73m0ea0MCtO2JP-ZHw0j3eqDxtkTTBtK7fFNWMRmFX6/exec';
+const STUDY_TIMER_SYNC_URL = 'https://script.google.com/macros/s/AKfycbx_uZKqQrmArKPS4zdRD1Ov4sPo67k5per3WwcVEBl6LiwaQxW2Gu241B2SfrHlXgXQ/exec';
 
 export default function StudyTimer({ studentName }) {
   const userKey = (studentName || 'guest').trim();

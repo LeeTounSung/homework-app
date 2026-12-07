@@ -5,7 +5,7 @@ const HomeworkContext = createContext();
 
 export const useHomework = () => useContext(HomeworkContext);
 
-const GAS_URL = 'https://script.google.com/macros/s/AKfycbz2567KxH5O9wP8G0LvUznSs73m0ea0MCtO2JP-ZHw0j3eqDxtkTTBtK7fFNWMRmFX6/exec';
+const GAS_URL = 'https://script.google.com/macros/s/AKfycbx_uZKqQrmArKPS4zdRD1Ov4sPo67k5per3WwcVEBl6LiwaQxW2Gu241B2SfrHlXgXQ/exec';
 
 const DEFAULT_DEEPSEEK_KEY = import.meta.env.VITE_DEEPSEEK_API_KEY || '';
 const DEFAULT_OPENROUTER_KEY = import.meta.env.VITE_OPENROUTER_API_KEY || '';
