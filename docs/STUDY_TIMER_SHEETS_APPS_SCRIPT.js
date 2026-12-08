@@ -615,13 +615,14 @@ function doPost(e) {
       return jsonResponse_({ ok: true, deleted: data.id });
     }
     const id = data.id || Date.now();
+    const cappedSec = Math.min(10800, Math.max(0, Number(data.seconds) || 0));
     sheet.appendRow([
       id,
-      String(data.date || ''),
+      "'" + String(data.date || ''),
       String(data.student || 'guest').trim(),
       String(data.subject || ''),
-      Number(data.seconds) || 0,
-      String(data.savedAt || ''),
+      cappedSec,
+      "'" + String(data.savedAt || ''),
       new Date().toISOString()
     ]);
     return jsonResponse_({ ok: true, id });

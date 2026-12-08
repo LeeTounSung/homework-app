@@ -1,10 +1,45 @@
 import React, { useState, useEffect, useMemo } from 'react';
 
 const SUBJECTS = ['공통수학1', '공통수학2', '대수(수1)', '미적분1(수2)', '미적분2', '확통', '기하', '숙제·오답'];
-const TIER_3_SEC = 60 * 60;    // 1시간 (2~3등급 기준)
-const TIER_2_SEC = 90 * 60;    // 1시간 30분 (1.5~2등급 기준)
-const GOAL_MIN_SEC = 120 * 60; // 2시간 (1등급 최소 기준)
-const GOAL_MAX_SEC = 150 * 60; // 2시간 30분 (1등급 완벽 기준)
+const TIER_3_SEC = 60 * 60;      // 1시간 (2~3등급 기준)
+const TIER_2_SEC = 90 * 60;      // 1시간 30분 (1.5~2등급 기준)
+const GOAL_MIN_SEC = 120 * 60;   // 2시간 (1등급 최소 기준)
+const GOAL_MAX_SEC = 150 * 60;   // 2시간 30분 (1등급 완벽 기준)
+const MAX_DAILY_SEC = 180 * 60;  // 3시간 (하루 최대 인정 시간 — 미종료 타이머 방지)
+
+const normalizeDateKey = (raw) => {
+  if (!raw) return '';
+  const str = String(raw).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${String(isoMatch[2]).padStart(2, '0')}-${String(isoMatch[3]).padStart(2, '0')}`;
+  }
+  const d = new Date(str);
+  if (!Number.isNaN(d.getTime())) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+  return str;
+};
+
+const normalizeSavedAt = (raw) => {
+  if (!raw) return '';
+  const str = String(raw).trim();
+  if (/^\d{1,2}:\d{2}$/.test(str)) return str;
+  const timeMatch = str.match(/(\d{2}:\d{2}):\d{2}/);
+  if (timeMatch) return timeMatch[1];
+  return str;
+};
+
+const sanitizeLogItem = (item) => ({
+  ...item,
+  date: normalizeDateKey(item?.date),
+  savedAt: normalizeSavedAt(item?.savedAt),
+  seconds: Math.min(MAX_DAILY_SEC, Math.max(0, Number(item?.seconds) || 0)),
+});
 
 const getTodayKey = () => {
   const d = new Date();
@@ -62,7 +97,7 @@ export default function StudyTimer({ studentName }) {
   const [logs, setLogs] = useState(() => {
     try {
       const raw = localStorage.getItem(logsStorageKey);
-      return raw ? JSON.parse(raw) : [];
+      return raw ? JSON.parse(raw).map(sanitizeLogItem) : [];
     } catch {
       return [];
     }
@@ -73,12 +108,13 @@ export default function StudyTimer({ studentName }) {
   const [startedAt, setStartedAt] = useState(null);
   const [accumulatedSec, setAccumulatedSec] = useState(0);
   const [tickNow, setTickNow] = useState(Date.now());
+  const [capNotice, setCapNotice] = useState('');
 
   // Reload logs & active timer when user changes
   useEffect(() => {
     try {
       const rawLogs = localStorage.getItem(logsStorageKey);
-      setLogs(rawLogs ? JSON.parse(rawLogs) : []);
+      setLogs(rawLogs ? JSON.parse(rawLogs).map(sanitizeLogItem) : []);
     } catch {
       setLogs([]);
     }
@@ -87,7 +123,7 @@ export default function StudyTimer({ studentName }) {
       if (rawActive) {
         const parsed = JSON.parse(rawActive);
         setSubject(parsed.subject || '대수(수1)');
-        setAccumulatedSec(Number(parsed.accumulatedSec) || 0);
+        setAccumulatedSec(Math.min(MAX_DAILY_SEC, Number(parsed.accumulatedSec) || 0));
         setIsRunning(Boolean(parsed.isRunning));
         setStartedAt(parsed.startedAt || null);
       } else {
@@ -100,6 +136,7 @@ export default function StudyTimer({ studentName }) {
       setIsRunning(false);
       setStartedAt(null);
     }
+    setCapNotice('');
   }, [logsStorageKey, activeStorageKey]);
 
   // Cloud sync: fetch student logs from Google Sheets when syncUrl is configured
@@ -112,9 +149,9 @@ export default function StudyTimer({ studentName }) {
         if (cancelled || !data || !data.ok || !Array.isArray(data.logs)) return;
         setLogs(prev => {
           const map = new Map();
-          data.logs.forEach(item => map.set(String(item.id), item));
+          data.logs.forEach(item => map.set(String(item.id), sanitizeLogItem(item)));
           prev.forEach(item => {
-            if (!map.has(String(item.id))) map.set(String(item.id), item);
+            if (!map.has(String(item.id))) map.set(String(item.id), sanitizeLogItem(item));
           });
           const merged = Array.from(map.values()).sort((a, b) => Number(b.id) - Number(a.id));
           try {
@@ -147,12 +184,43 @@ export default function StudyTimer({ studentName }) {
     return () => clearInterval(id);
   }, [isRunning]);
 
-  const currentElapsedSec = isRunning && startedAt
+  const todayKey = getTodayKey();
+  const todayLogs = useMemo(() => logs.filter(l => normalizeDateKey(l.date) === todayKey), [logs, todayKey]);
+  const todaySavedSec = useMemo(
+    () => Math.min(MAX_DAILY_SEC, todayLogs.reduce((sum, l) => sum + (Number(l.seconds) || 0), 0)),
+    [todayLogs]
+  );
+  const remainingTodayAllowanceSec = Math.max(0, MAX_DAILY_SEC - todaySavedSec);
+
+  const rawElapsedSec = isRunning && startedAt
     ? accumulatedSec + Math.max(0, Math.floor((tickNow - startedAt) / 1000))
     : accumulatedSec;
 
+  const currentElapsedSec = Math.min(rawElapsedSec, remainingTodayAllowanceSec, MAX_DAILY_SEC);
+
+  // 하루 최대 인정 시간(3시간)에 도달하면 타이머 자동 일시정지 (기록 미종료 방지)
+  useEffect(() => {
+    if (!isRunning) return;
+    if (rawElapsedSec >= remainingTodayAllowanceSec || rawElapsedSec >= MAX_DAILY_SEC) {
+      const capped = Math.min(remainingTodayAllowanceSec, MAX_DAILY_SEC);
+      setAccumulatedSec(capped);
+      setStartedAt(null);
+      setIsRunning(false);
+      setCapNotice(
+        capped > 0
+          ? '⏱️ 하루 최대 인정 시간(3시간)에 도달하여 타이머가 자동 정지되었습니다. [💾 기록 저장]을 눌러 저장해 주세요.'
+          : '⏱️ 오늘 하루 최대 인정 시간(3시간)을 이미 모두 채웠습니다.'
+      );
+    }
+  }, [isRunning, rawElapsedSec, remainingTodayAllowanceSec]);
+
   const handleStart = () => {
     if (isRunning) return;
+    if (remainingTodayAllowanceSec <= 0 || currentElapsedSec >= remainingTodayAllowanceSec) {
+      setCapNotice('⏱️ 하루 최대 인정 시간은 3시간(180분)입니다. 오늘 인정 가능한 시간을 모두 달성했습니다!');
+      return;
+    }
+    setCapNotice('');
     setStartedAt(Date.now());
     setTickNow(Date.now());
     setIsRunning(true);
@@ -161,7 +229,7 @@ export default function StudyTimer({ studentName }) {
   const handlePause = () => {
     if (!isRunning) return;
     const extra = startedAt ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0;
-    setAccumulatedSec(prev => prev + extra);
+    setAccumulatedSec(prev => Math.min(remainingTodayAllowanceSec, MAX_DAILY_SEC, prev + extra));
     setStartedAt(null);
     setIsRunning(false);
   };
@@ -171,19 +239,28 @@ export default function StudyTimer({ studentName }) {
     setIsRunning(false);
     setStartedAt(null);
     setAccumulatedSec(0);
+    setCapNotice('');
   };
 
   const handleSaveSession = () => {
-    const total = currentElapsedSec;
+    if (remainingTodayAllowanceSec <= 0) {
+      alert('하루 최대 인정 시간(3시간)을 이미 모두 달성했습니다.');
+      setIsRunning(false);
+      setStartedAt(null);
+      setAccumulatedSec(0);
+      return;
+    }
+    const total = Math.min(currentElapsedSec, remainingTodayAllowanceSec, MAX_DAILY_SEC);
     if (total < 10) {
       alert('최소 10초 이상 공부한 뒤 기록을 저장할 수 있습니다.');
       return;
     }
+    const wasCapped = rawElapsedSec > total;
     const now = new Date();
     const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     const newEntry = {
       id: Date.now(),
-      date: getTodayKey(),
+      date: todayKey,
       subject,
       seconds: total,
       savedAt: timeStr
@@ -203,6 +280,7 @@ export default function StudyTimer({ studentName }) {
     setIsRunning(false);
     setStartedAt(null);
     setAccumulatedSec(0);
+    setCapNotice(wasCapped ? '✅ 하루 최대 인정 기준(3시간)에 맞춰 기록이 저장되었습니다.' : '');
   };
 
   const handleDeleteLog = (id) => {
@@ -221,21 +299,18 @@ export default function StudyTimer({ studentName }) {
     }
   };
 
-  const todayKey = getTodayKey();
-  const todayLogs = useMemo(() => logs.filter(l => l.date === todayKey), [logs, todayKey]);
-  const todaySavedSec = useMemo(() => todayLogs.reduce((sum, l) => sum + (l.seconds || 0), 0), [todayLogs]);
-  const todayTotalSec = todaySavedSec + currentElapsedSec;
+  const todayTotalSec = Math.min(MAX_DAILY_SEC, todaySavedSec + currentElapsedSec);
 
   const progressPct = Math.min(100, Math.round((todayTotalSec / GOAL_MAX_SEC) * 100));
-  const minMarkerPct = Math.round((GOAL_MIN_SEC / GOAL_MAX_SEC) * 100); // 75%
+  const minMarkerPct = Math.round((GOAL_MIN_SEC / GOAL_MAX_SEC) * 100); // 80%
 
   const past7Days = useMemo(() => {
     const days = getPast7Days();
     return days.map(d => {
-      const sec = logs
-        .filter(l => l.date === d.key)
-        .reduce((sum, l) => sum + (l.seconds || 0), 0) + (d.key === todayKey ? currentElapsedSec : 0);
-      return { ...d, seconds: sec };
+      const rawSec = logs
+        .filter(l => normalizeDateKey(l.date) === d.key)
+        .reduce((sum, l) => sum + (Number(l.seconds) || 0), 0) + (d.key === todayKey ? currentElapsedSec : 0);
+      return { ...d, seconds: Math.min(MAX_DAILY_SEC, rawSec) };
     });
   }, [logs, todayKey, currentElapsedSec]);
 
@@ -249,11 +324,12 @@ export default function StudyTimer({ studentName }) {
   const allTimeStats = useMemo(() => {
     const byDate = {};
     logs.forEach(l => {
-      if (!l.date) return;
-      byDate[l.date] = (byDate[l.date] || 0) + (l.seconds || 0);
+      const dKey = normalizeDateKey(l.date);
+      if (!dKey) return;
+      byDate[dKey] = Math.min(MAX_DAILY_SEC, (byDate[dKey] || 0) + (Number(l.seconds) || 0));
     });
     if (currentElapsedSec > 0) {
-      byDate[todayKey] = (byDate[todayKey] || 0) + currentElapsedSec;
+      byDate[todayKey] = Math.min(MAX_DAILY_SEC, (byDate[todayKey] || 0) + currentElapsedSec);
     }
     const dayTotals = Object.values(byDate).filter(sec => sec > 0);
     const totalDays = dayTotals.length;
@@ -306,7 +382,7 @@ export default function StudyTimer({ studentName }) {
           </span>
         </div>
         <p style={{ margin: 0, fontSize: '12.5px', color: '#CBD5E1', lineHeight: 1.5 }}>
-          매일 끊기지 않는 수학 공부량이 등급을 결정합니다. <strong style={{ color: '#93C5FD' }}>1h~1h30m(2~3등급)</strong> · <strong style={{ color: '#FBBF24' }}>1h30m~2h(1.5~2등급)</strong> · <strong style={{ color: '#FFD700' }}>2h~2h30m(1등급)</strong> 기준선을 돌파해 보세요!
+          매일 끊기지 않는 수학 공부량이 등급을 결정합니다. <strong style={{ color: '#93C5FD' }}>1h~1h30m(2~3등급)</strong> · <strong style={{ color: '#FBBF24' }}>1h30m~2h(1.5~2등급)</strong> · <strong style={{ color: '#FFD700' }}>2h~2h30m(1등급)</strong> 기준선을 돌파해 보세요! <span style={{ color: '#94A3B8', fontSize: '11.5px' }}>(※ 타이머 미종료 방지를 위해 하루 최대 인정 시간은 3시간입니다)</span>
         </p>
 
         {/* 오늘 진행률 바 (0 ~ 2시간 30분 = 150분) */}
@@ -399,9 +475,18 @@ export default function StudyTimer({ studentName }) {
         }}>
           {formatHMS(currentElapsedSec)}
         </div>
-        <div style={{ fontSize: '12.5px', color: '#94A3B8', marginBottom: '20px' }}>
-          선택 과목: <strong style={{ color: '#E2E8F0' }}>{subject}</strong> {isRunning ? '· 집중 측정 중...' : '· 대기 중'}
+        <div style={{ fontSize: '12.5px', color: '#94A3B8', marginBottom: capNotice ? '10px' : '20px' }}>
+          선택 과목: <strong style={{ color: '#E2E8F0' }}>{subject}</strong> {isRunning ? '· 집중 측정 중...' : '· 대기 중'} <span style={{ color: '#64748B' }}>(일 최대 3시간 인정)</span>
         </div>
+        {capNotice && (
+          <div style={{
+            fontSize: '12px', color: '#FCD34D', backgroundColor: 'rgba(245,158,11,0.14)',
+            border: '1px solid rgba(245,158,11,0.4)', borderRadius: '8px', padding: '7px 12px',
+            marginBottom: '16px', display: 'inline-block', fontWeight: '700'
+          }}>
+            {capNotice}
+          </div>
+        )}
 
         {/* 컨트롤 버튼 */}
         <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -495,21 +580,21 @@ export default function StudyTimer({ studentName }) {
         <div style={{ position: 'relative', height: '140px', display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '8px', alignItems: 'end', paddingTop: '14px' }}>
           {/* 120분(2h) 1등급 기준선 */}
           <div title="1등급 기준 (2시간)" style={{
-            position: 'absolute', left: 0, right: 0, bottom: '89px',
+            position: 'absolute', left: 0, right: 0, bottom: '78px',
             borderTop: '1px dashed rgba(255,215,0,0.65)', pointerEvents: 'none'
           }} />
           {/* 90분(1.5h) 1.5~2등급 기준선 */}
           <div title="1.5~2등급 기준 (1시간 30분)" style={{
-            position: 'absolute', left: 0, right: 0, bottom: '72px',
+            position: 'absolute', left: 0, right: 0, bottom: '63px',
             borderTop: '1px dashed rgba(245,158,11,0.55)', pointerEvents: 'none'
           }} />
           {/* 60분(1h) 2~3등급 기준선 */}
           <div title="2~3등급 기준 (1시간)" style={{
-            position: 'absolute', left: 0, right: 0, bottom: '55px',
+            position: 'absolute', left: 0, right: 0, bottom: '49px',
             borderTop: '1px dashed rgba(96,165,250,0.45)', pointerEvents: 'none'
           }} />
           {past7Days.map(d => {
-            const maxBarSec = 150 * 60;
+            const maxBarSec = MAX_DAILY_SEC; // 180분(3시간 최대 인정)
             const hPct = Math.min(100, Math.round((d.seconds / maxBarSec) * 100));
             const reached = d.seconds >= GOAL_MIN_SEC;
             return (
