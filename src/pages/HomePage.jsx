@@ -2909,9 +2909,42 @@ export default function HomePage() {
             const gradeList = ['전체', '고1', '고2', '고3', '중3', '중2', '중1'];
             const q = mathArchiveSearch.trim().toLowerCase();
 
+            const normalizeArchiveSubject = (subj = '') => {
+              const s = String(subj || '').trim();
+              const compact = s.replace(/\s+/g, '');
+              const alias = {
+                '공수1': '공통수학1',
+                '공통수학1': '공통수학1',
+                '공수2': '공통수학2',
+                '공통수학2': '공통수학2',
+                '대수': '대수(수1)',
+                '대수(수1)': '대수(수1)',
+                '수1': '대수(수1)',
+                '수학1': '대수(수1)',
+                '수학Ⅰ': '대수(수1)',
+                '수학I': '대수(수1)',
+                '미적분1': '미적분1(수2)',
+                '미적1': '미적분1(수2)',
+                '미적분1(수2)': '미적분1(수2)',
+                '미적1(수2)': '미적분1(수2)',
+                '수2': '미적분1(수2)',
+                '수학2': '미적분1(수2)',
+                '수학Ⅱ': '미적분1(수2)',
+                '수학II': '미적분1(수2)',
+                '미적분': '미적분2',
+                '미적2': '미적분2',
+                '미적분2': '미적분2',
+                '미적분2(미적분)': '미적분2',
+                '확률과통계': '확률과 통계',
+                '확통': '확률과 통계',
+                '기하': '기하',
+              };
+              return alias[compact] || s;
+            };
+
             const visibleArchiveBase = mathArchiveItems.filter(isArchiveVisibleToUser);
             const archiveItems = visibleArchiveBase.filter(item => {
-              if (mathArchiveSubjectFilter !== '전체' && item.subject !== mathArchiveSubjectFilter) return false;
+              if (mathArchiveSubjectFilter !== '전체' && normalizeArchiveSubject(item.subject) !== mathArchiveSubjectFilter) return false;
               if (mathArchiveGradeFilter !== '전체' && extractArchiveGrade(item) !== mathArchiveGradeFilter) return false;
               if (mathArchiveUnitFilter !== '전체' && (item.unit || '') !== mathArchiveUnitFilter) return false;
               const itemLevel = item.level || item.category || '';
@@ -2920,6 +2953,7 @@ export default function HomePage() {
               return (
                 (item.title || '').toLowerCase().includes(q) ||
                 (item.subject || '').toLowerCase().includes(q) ||
+                normalizeArchiveSubject(item.subject).toLowerCase().includes(q) ||
                 (item.unit || '').toLowerCase().includes(q) ||
                 (item.level || '').toLowerCase().includes(q) ||
                 (item.memo || '').toLowerCase().includes(q)
@@ -3107,7 +3141,7 @@ export default function HomePage() {
                     const isActive = mathArchiveSubjectFilter === subj;
                     const count = subj === '전체'
                       ? visibleArchiveBase.length
-                      : visibleArchiveBase.filter(i => i.subject === subj).length;
+                      : visibleArchiveBase.filter(i => normalizeArchiveSubject(i.subject) === subj).length;
                     return (
                       <button
                         key={subj}
@@ -3266,7 +3300,7 @@ export default function HomePage() {
                         >
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
                             <span style={{ fontSize: '11.5px', fontWeight: '700', color: '#60A5FA', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                              {item.subject}
+                              {normalizeArchiveSubject(item.subject)}
                             </span>
                             {item.unit && (
                               <span style={{ fontSize: '11px', color: '#94A3B8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
