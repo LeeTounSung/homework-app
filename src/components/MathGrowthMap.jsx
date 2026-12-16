@@ -1,20 +1,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
 const NODES = [
-  { id: 'n10', label: '개념 이해', sub: '기초 · 정의 이해', x: 30, y: 98, r: 12.5 },
-  { id: 'n9',  label: '기본 유형', sub: '기초 · 필수 유형', x: 76, y: 98, r: 13.5 },
-  { id: 'n7',  label: '그래프 해석', sub: '표상 · 시각화', x: 128, y: 50, r: 14 },
-  { id: 'n6',  label: '개념 통합', sub: '핵심 · 개념 연결', x: 168, y: 98, r: 16.5 },
-  { id: 'n8',  label: '연산 숙련', sub: '연산 · 풀이 속도', x: 128, y: 146, r: 14 },
-  { id: 'n4',  label: '문제 모델링', sub: '표상 · 식 세우기', x: 214, y: 50, r: 14 },
-  { id: 'g0',  label: '심화 전환', sub: '연결 · 발상 전환', x: 244, y: 98, r: 12, diamond: true },
-  { id: 'n5',  label: '조건 검증', sub: '엄밀 · 경계 점검', x: 214, y: 146, r: 14 },
-  { id: 'n2',  label: '고난도 추론', sub: '추론 · 낯선 조건', x: 288, y: 54, r: 13.5 },
-  { id: 'n3',  label: '경우 분류', sub: '논리 · 단계적 검증', x: 288, y: 142, r: 13.5 },
-  { id: 'n1',  label: '최상위 완성', sub: '완성 · 종합 사고', x: 334, y: 98, r: 14.5 },
+  { id: 'n10', tier: 1, label: '개념 이해', sub: '1단계 · 정의 이해', x: 30, y: 110, r: 12.5 },
+  { id: 'n9',  tier: 1, label: '기본 유형', sub: '1단계 · 필수 유형', x: 76, y: 110, r: 13.5 },
+  { id: 'n7',  tier: 2, label: '그래프 해석', sub: '2단계 · 표상/시각화', x: 128, y: 60, r: 14 },
+  { id: 'n6',  tier: 2, label: '개념 통합', sub: '2단계 · 개념 연결', x: 168, y: 110, r: 16.5 },
+  { id: 'n8',  tier: 2, label: '연산 숙련', sub: '2단계 · 식 전개/속도', x: 128, y: 160, r: 14 },
+  { id: 'n4',  tier: 3, label: '문제 모델링', sub: '3단계 · 식 세우기', x: 214, y: 60, r: 14 },
+  { id: 'g0',  tier: 3, label: '심화 전환', sub: '3단계 · 발상 전환', x: 244, y: 110, r: 12, diamond: true },
+  { id: 'n5',  tier: 3, label: '조건 검증', sub: '3단계 · 경계/엄밀성', x: 214, y: 160, r: 14 },
+  { id: 'n2',  tier: 4, label: '고난도 추론', sub: '4단계 · 낯선 조건', x: 288, y: 63, r: 13.5 },
+  { id: 'n3',  tier: 4, label: '경우 분류', sub: '4단계 · 논리적 검증', x: 288, y: 157, r: 13.5 },
+  { id: 'n1',  tier: 4, label: '최상위 완성', sub: '4단계 · 종합 사고', x: 334, y: 110, r: 14.5 },
 ];
 
 const NODE_BY_ID = Object.fromEntries(NODES.map((n) => [n.id, n]));
+
+const TIER_COLUMNS = [
+  { tier: 1, label: '1단계 기초', x: 53 },
+  { tier: 2, label: '2단계 응용', x: 146 },
+  { tier: 3, label: '3단계 심화', x: 229 },
+  { tier: 4, label: '4단계 최상위', x: 311 },
+];
 
 const BASE_EDGES = [
   ['n10', 'n9'], ['n10', 'n8'], ['n10', 'n7'],
@@ -29,76 +36,151 @@ const BASE_EDGES = [
 ];
 
 const STATUS_META = {
-  done: { label: '완료', bg: 'rgba(76, 175, 80, 0.16)', color: '#81C784', border: 'rgba(76, 175, 80, 0.35)' },
+  done: { label: '통과', bg: 'rgba(76, 175, 80, 0.16)', color: '#81C784', border: 'rgba(76, 175, 80, 0.35)' },
   active: { label: '현재 단계', bg: 'rgba(255, 215, 0, 0.16)', color: '#FFD700', border: 'rgba(255, 215, 0, 0.4)' },
   next: { label: '진행 중', bg: 'rgba(245, 158, 11, 0.15)', color: '#FBBF24', border: 'rgba(245, 158, 11, 0.35)' },
-  locked: { label: '준비 중', bg: 'rgba(148, 163, 184, 0.12)', color: '#94A3B8', border: 'rgba(148, 163, 184, 0.25)' },
+  locked: { label: '잠김', bg: 'rgba(148, 163, 184, 0.12)', color: '#94A3B8', border: 'rgba(148, 163, 184, 0.25)' },
 };
+
+const LOCK_GUIDES = {
+  1: '교과서 기본 정의와 대표 유형 풀이부터 시작하는 구간입니다.',
+  2: '1단계(개념 이해·기본 유형)를 안정적으로 통과하면 2단계 응용 구간이 열립니다.',
+  3: '2단계(그래프 해석·연산 숙련·개념 통합)를 고르게 통과하면 3단계 심화 구간이 열립니다.',
+  4: '3단계(문제 모델링·조건 검증·심화 전환)를 통과하면 4단계 최상위 구간이 열립니다.',
+};
+
+const DEFAULT_NOTES = {
+  n10: '교과서 기본 정의와 성질을 차근차근 확인하는 시작 구간입니다.',
+  n9:  '단원별 필수 대표 유형 풀이 흐름을 익히는 구간입니다.',
+  n8:  '정확하고 빠른 식 전개와 계산 능력을 기르는 구간입니다.',
+  n7:  '조건을 그래프와 그림으로 옮겨 해석하는 구간입니다.',
+  n6:  '여러 개념을 하나의 문제 안에서 연결해 적용하는 핵심 구간입니다.',
+  n5:  '정의역과 경계값 등 세부 조건을 꼼꼼히 확인하는 구간입니다.',
+  n4:  '문제 상황을 함수식과 관계식으로 구조화하는 구간입니다.',
+  g0:  '기초와 응용 역량이 균형을 이루면 자연스럽게 열리는 전환 구간입니다.',
+  n3:  '조건을 여러 경우로 나누어 논리적으로 검증하는 심화 구간입니다.',
+  n2:  '낯선 조건과 새로운 함수 구조를 스스로 추론하는 심화 구간입니다.',
+  n1:  '고난도 문항을 하나의 흐름으로 완성하는 최상위 구간입니다.',
+};
+
+function makeWaitingMap(studentName, subjectName, unitLabel) {
+  const nodes = {};
+  NODES.forEach((n) => {
+    nodes[n.id] = {
+      pct: 0,
+      status: n.id === 'n10' ? 'active' : 'locked',
+      note: n.id === 'n10' ? DEFAULT_NOTES.n10 : LOCK_GUIDES[n.tier],
+    };
+  });
+  return {
+    studentName: studentName || '학생',
+    subject: subjectName || '수학',
+    unitName: unitLabel || '전체',
+    unlockedTier: 1,
+    tier: 0,
+    tierLabel: '대기',
+    stageBadge: '진단 대기',
+    summary: '단원별 진단 또는 채점 기록이 쌓이면 기본 단계부터 순차적으로 열립니다.',
+    focus: 'n10',
+    verticalLocked: true,
+    activeEdges: [],
+    nodes,
+  };
+}
 
 function buildFallbackMap(studentName, stats) {
   const accuracy = stats && typeof stats.accuracy === 'number' ? stats.accuracy : 0;
   const graded = stats ? (stats.totalCorrect || 0) + (stats.totalIncorrect || 0) : 0;
-  const hasData = graded > 0;
-
-  const base = hasData ? Math.max(45, Math.min(95, accuracy)) : 65;
+  if (graded <= 0) {
+    return makeWaitingMap(studentName, '수학', '전체');
+  }
+  const base = Math.max(45, Math.min(95, accuracy));
+  const unlockedTier = base >= 80 ? 2 : 1;
   const pcts = {
-    n10: hasData ? Math.min(96, base + 12) : 0,
-    n9: hasData ? Math.min(94, base + 4) : 0,
-    n8: hasData ? Math.min(92, base) : 0,
-    n7: hasData ? Math.max(30, base - 10) : 0,
-    n6: hasData ? Math.max(25, base - 8) : 0,
-    n5: hasData ? Math.max(15, base - 24) : 0,
-    n4: hasData ? Math.max(15, base - 28) : 0,
-    g0: hasData && base >= 78 ? Math.max(20, base - 38) : 0,
-    n3: 0,
-    n2: 0,
-    n1: 0,
+    n10: Math.min(96, base + 10),
+    n9: Math.min(94, base + 2),
+    n8: unlockedTier >= 2 ? Math.max(40, base - 5) : 0,
+    n7: unlockedTier >= 2 ? Math.max(35, base - 12) : 0,
+    n6: unlockedTier >= 2 ? Math.max(30, base - 10) : 0,
+    n5: 0, n4: 0, g0: 0, n3: 0, n2: 0, n1: 0,
   };
+  const focus = unlockedTier >= 2 ? 'n6' : 'n9';
+  const nodes = {};
+  NODES.forEach((n) => {
+    const pct = pcts[n.id];
+    let status = 'locked';
+    if (n.id === focus) status = 'active';
+    else if (n.tier <= unlockedTier) {
+      status = pct >= 76 ? 'done' : pct >= 35 ? 'next' : 'locked';
+    }
+    nodes[n.id] = {
+      pct,
+      status,
+      note: status === 'locked' ? LOCK_GUIDES[n.tier] : DEFAULT_NOTES[n.id],
+    };
+  });
+  return {
+    studentName: studentName || '학생',
+    subject: '수학',
+    unitName: '전체',
+    unlockedTier,
+    tier: unlockedTier,
+    tierLabel: `${unlockedTier}단계`,
+    stageBadge: unlockedTier >= 2 ? '2단계 응용 진입' : '1단계 기초 진행',
+    summary: '누적 채점 결과를 바탕으로 단계별 수학 역량 성장을 기록하고 있습니다.',
+    focus,
+    verticalLocked: unlockedTier < 3,
+    activeEdges: unlockedTier >= 2 ? [['n9', 'n6'], ['n8', 'n6'], ['n7', 'n6']] : [['n10', 'n9']],
+    nodes,
+  };
+}
 
-  const focus = hasData ? (base >= 78 ? 'n6' : 'n9') : 'n10';
-  const makeStatus = (id, pct) => {
-    if (id === focus) return 'active';
-    if (!hasData) return 'locked';
-    if (pct >= 76) return 'done';
-    if (pct >= 45) return 'next';
-    return 'locked';
-  };
+function aggregateUnitsOverview(unitsObj, studentName, subjectName) {
+  const entries = Object.entries(unitsObj || {});
+  const started = entries.filter(([, u]) => {
+    if (!u) return false;
+    if ((u.tier || 0) > 0) return true;
+    return Object.values(u.nodes || {}).some((nd) => (nd?.pct || 0) > 0);
+  });
 
-  const defaultNotes = {
-    n10: '교과서 기본 정의와 성질을 차근차근 확인하는 시작 구간입니다.',
-    n9: '단원별 필수 대표 유형 풀이 흐름을 익히는 구간입니다.',
-    n8: '정확하고 빠른 식 전개와 계산 능력을 기르는 구간입니다.',
-    n7: '조건을 그래프와 그림으로 옮겨 해석하는 구간입니다.',
-    n6: '여러 개념을 하나의 문제 안에서 연결해 적용하는 핵심 구간입니다.',
-    n5: '정의역과 경계값 등 세부 조건을 꼼꼼히 확인하는 구간입니다.',
-    n4: '문제 상황을 함수식과 관계식으로 구조화하는 구간입니다.',
-    g0: '기초와 통합 역량이 균형을 이루면 자연스럽게 열리는 전환 구간입니다.',
-    n3: '조건을 여러 경우로 나누어 논리적으로 검증하는 심화 구간입니다.',
-    n2: '낯선 조건과 새로운 함수 구조를 스스로 추론하는 심화 구간입니다.',
-    n1: '고난도 문항을 하나의 흐름으로 완성하는 최상위 구간입니다.',
-  };
+  if (started.length === 0) {
+    return makeWaitingMap(studentName, subjectName, '전체');
+  }
+
+  const maxTier = Math.max(...started.map(([, u]) => u.unlockedTier || u.tier || 1));
+  const leadUnit = [...started].sort((a, b) => (b[1].tier || 0) - (a[1].tier || 0))[0][1];
 
   const nodes = {};
   NODES.forEach((n) => {
+    const avgPct = Math.round(
+      started.reduce((acc, [, u]) => acc + (u.nodes?.[n.id]?.pct || 0), 0) / started.length
+    );
+    let status = 'locked';
+    if (n.tier <= maxTier) {
+      if (n.id === leadUnit.focus) status = 'active';
+      else if (avgPct >= 76) status = 'done';
+      else if (avgPct >= 30 || n.tier === 1) status = 'next';
+      else status = 'locked';
+    }
     nodes[n.id] = {
-      pct: pcts[n.id],
-      status: makeStatus(n.id, pcts[n.id]),
-      note: defaultNotes[n.id],
+      pct: n.tier <= maxTier ? avgPct : 0,
+      status,
+      note: status === 'locked' ? LOCK_GUIDES[n.tier] : (leadUnit.nodes?.[n.id]?.note || DEFAULT_NOTES[n.id]),
     };
   });
 
   return {
-    studentName: studentName || '학생',
-    subject: '수학',
-    stageBadge: hasData ? (base >= 78 ? '균형 성장 중' : '기본기 확장 중') : '진단 대기',
-    summary: hasData
-      ? '누적 채점 결과를 바탕으로 단계별 수학 역량 성장을 기록하고 있습니다.'
-      : '진단 평가 또는 채점 기록이 쌓이면 단계별 수학 역량이 자동으로 업데이트됩니다.',
-    focus,
-    verticalLocked: nodes.g0.status === 'locked',
-    activeEdges: hasData
-      ? (focus === 'n6' ? [['n9', 'n6'], ['n6', 'n4'], ['n6', 'g0']] : [['n10', 'n9'], ['n9', 'n6']])
-      : [],
+    studentName,
+    subject: subjectName,
+    unitName: '전체',
+    unlockedTier: maxTier,
+    tier: maxTier,
+    tierLabel: `${maxTier}단계`,
+    stageBadge: `${started.length}개 단원 종합`,
+    summary: `진행 중인 ${started.length}개 단원 기준으로 집계된 현황입니다. 아래 단원을 누르면 단원별 해금 상태를 볼 수 있습니다.`,
+    focus: leadUnit.focus || 'n9',
+    verticalLocked: maxTier < 3,
+    activeEdges: leadUnit.activeEdges || [],
     nodes,
   };
 }
@@ -113,13 +195,55 @@ function getNodeVisual(status) {
   if (status === 'next') {
     return { fill: 'rgba(245, 158, 11, 0.14)', stroke: 'rgba(251, 191, 36, 0.72)', text: '#FBBF24', sw: 1.5 };
   }
-  return { fill: 'rgba(30, 34, 48, 0.92)', stroke: 'rgba(148, 163, 184, 0.30)', text: '#64748B', sw: 1.2 };
+  return { fill: 'rgba(30, 34, 48, 0.92)', stroke: 'rgba(148, 163, 184, 0.28)', text: '#64748B', sw: 1.2 };
+}
+
+function getUnitTierChipStyle(tier, active) {
+  if (active) {
+    return {
+      border: '1px solid rgba(255, 215, 0, 0.55)',
+      background: 'rgba(255, 215, 0, 0.14)',
+      color: '#FFD700',
+      badgeColor: '#FFD700',
+    };
+  }
+  if (tier >= 3) {
+    return {
+      border: '1px solid rgba(76, 175, 80, 0.35)',
+      background: 'rgba(20, 26, 30, 0.85)',
+      color: '#D1FAE5',
+      badgeColor: '#81C784',
+    };
+  }
+  if (tier === 2) {
+    return {
+      border: '1px solid rgba(96, 165, 250, 0.32)',
+      background: 'rgba(18, 22, 34, 0.85)',
+      color: '#CBD5E1',
+      badgeColor: '#93C5FD',
+    };
+  }
+  if (tier === 1) {
+    return {
+      border: '1px solid rgba(251, 191, 36, 0.28)',
+      background: 'rgba(22, 22, 30, 0.85)',
+      color: '#CBD5E1',
+      badgeColor: '#FBBF24',
+    };
+  }
+  return {
+    border: '1px solid rgba(148, 163, 184, 0.18)',
+    background: 'rgba(18, 20, 28, 0.85)',
+    color: '#8E96AA',
+    badgeColor: '#64748B',
+  };
 }
 
 export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
   const [mapData, setMapData] = useState(null);
   const [adminSelectedStudent, setAdminSelectedStudent] = useState('');
   const [selectedSubject, setSelectedSubject] = useState('');
+  const [selectedUnit, setSelectedUnit] = useState('전체');
   const [selectedNodeId, setSelectedNodeId] = useState('n10');
 
   useEffect(() => {
@@ -198,28 +322,72 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
     return subjectNames[0] || '수학';
   }, [selectedSubject, subjectNames]);
 
+  const activeSubjectEntry = useMemo(() => {
+    if (rawStudentEntry?.subjects?.[activeSubjectName]) {
+      return rawStudentEntry.subjects[activeSubjectName];
+    }
+    return rawStudentEntry || null;
+  }, [rawStudentEntry, activeSubjectName]);
+
+  const unitEntries = useMemo(() => {
+    if (activeSubjectEntry?.units && typeof activeSubjectEntry.units === 'object') {
+      return Object.entries(activeSubjectEntry.units);
+    }
+    return [];
+  }, [activeSubjectEntry]);
+
+  useEffect(() => {
+    if (unitEntries.length === 0) {
+      setSelectedUnit('전체');
+      return;
+    }
+    const defUnit = activeSubjectEntry?.defaultUnit;
+    if (defUnit && (defUnit === '전체' || activeSubjectEntry.units[defUnit])) {
+      setSelectedUnit(defUnit);
+    } else {
+      setSelectedUnit('전체');
+    }
+  }, [activeStudentName, activeSubjectName, activeSubjectEntry, unitEntries.length]);
+
+  const activeUnitName = useMemo(() => {
+    if (selectedUnit === '전체') return '전체';
+    if (activeSubjectEntry?.units?.[selectedUnit]) return selectedUnit;
+    return '전체';
+  }, [selectedUnit, activeSubjectEntry]);
+
   const studentMap = useMemo(() => {
-    if (rawStudentEntry) {
-      if (rawStudentEntry.subjects && rawStudentEntry.subjects[activeSubjectName]) {
+    if (activeSubjectEntry?.units && Object.keys(activeSubjectEntry.units).length > 0) {
+      if (activeUnitName !== '전체' && activeSubjectEntry.units[activeUnitName]) {
+        const u = activeSubjectEntry.units[activeUnitName];
         return {
-          ...rawStudentEntry.subjects[activeSubjectName],
-          studentName: rawStudentEntry.studentName || activeStudentName,
+          ...u,
+          studentName: activeStudentName,
           subject: activeSubjectName,
+          unitName: activeUnitName,
+          unlockedTier: u.unlockedTier || Math.max(1, u.tier || 0),
         };
       }
-      if (rawStudentEntry.nodes) {
-        return rawStudentEntry;
-      }
+      return aggregateUnitsOverview(activeSubjectEntry.units, activeStudentName, activeSubjectName);
+    }
+    if (activeSubjectEntry?.nodes) {
+      return {
+        ...activeSubjectEntry,
+        studentName: activeStudentName,
+        subject: activeSubjectName,
+        unitName: '전체',
+        unlockedTier: activeSubjectEntry.unlockedTier || 1,
+      };
     }
     return buildFallbackMap(activeStudentName, stats);
-  }, [rawStudentEntry, activeSubjectName, activeStudentName, stats]);
+  }, [activeSubjectEntry, activeUnitName, activeStudentName, activeSubjectName, stats]);
 
   useEffect(() => {
     if (studentMap?.focus) {
       setSelectedNodeId(studentMap.focus);
     }
-  }, [activeStudentName, activeSubjectName, studentMap?.focus]);
+  }, [activeStudentName, activeSubjectName, activeUnitName, studentMap?.focus]);
 
+  const unlockedTier = studentMap.unlockedTier || 1;
   const selectedNodeMeta = NODE_BY_ID[selectedNodeId] || NODE_BY_ID.n10;
   const selectedNodeState = studentMap.nodes?.[selectedNodeId] || { pct: 0, status: 'locked', note: '' };
   const statusChip = STATUS_META[selectedNodeState.status] || STATUS_META.locked;
@@ -277,7 +445,7 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '10px', color: '#9CA3AF' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
             <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#4CAF50', display: 'inline-block' }} />
-            완료
+            통과
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
             <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#FFD700', display: 'inline-block' }} />
@@ -285,7 +453,7 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
             <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#475569', display: 'inline-block' }} />
-            준비
+            잠김
           </span>
         </div>
       </div>
@@ -319,7 +487,7 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
       )}
 
       {/* 과목 선택 / 표시 바 */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', marginBottom: '8px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', marginBottom: unitEntries.length > 0 ? '6px' : '8px' }}>
         <span style={{ fontSize: '10.5px', color: '#8E96AA', marginRight: '2px', fontWeight: 600 }}>
           과목
         </span>
@@ -352,20 +520,88 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
         })}
       </div>
 
-      {/* 가로형 위상 SVG 캔버스 (상·하단 라벨 간격 확장) */}
+      {/* 대단원 선택 바 (단원별 단계 해금 상태 표시) */}
+      {unitEntries.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '5px',
+            flexWrap: 'wrap',
+            marginBottom: '8px',
+          }}
+        >
+          <span style={{ fontSize: '10.5px', color: '#8E96AA', marginRight: '2px', fontWeight: 600 }}>
+            단원
+          </span>
+          <button
+            type="button"
+            onClick={() => setSelectedUnit('전체')}
+            style={{
+              fontSize: '10.5px',
+              fontWeight: activeUnitName === '전체' ? 700 : 500,
+              padding: '2.5px 8px',
+              borderRadius: '7px',
+              border: activeUnitName === '전체'
+                ? '1px solid rgba(255, 215, 0, 0.55)'
+                : '1px solid rgba(148, 163, 184, 0.20)',
+              background: activeUnitName === '전체'
+                ? 'rgba(255, 215, 0, 0.14)'
+                : 'rgba(18, 20, 28, 0.85)',
+              color: activeUnitName === '전체' ? '#FFD700' : '#94A3B8',
+              cursor: 'pointer',
+            }}
+          >
+            전체
+          </button>
+          {unitEntries.map(([unitName, uData]) => {
+            const active = activeUnitName === unitName;
+            const tier = uData?.tier || 0;
+            const tierLabel = uData?.tierLabel || (tier > 0 ? `${tier}단계` : '대기');
+            const st = getUnitTierChipStyle(tier, active);
+            return (
+              <button
+                key={unitName}
+                type="button"
+                onClick={() => setSelectedUnit(unitName)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  fontSize: '10.5px',
+                  fontWeight: active ? 700 : 500,
+                  padding: '2.5px 8px',
+                  borderRadius: '7px',
+                  border: st.border,
+                  background: st.background,
+                  color: st.color,
+                  cursor: 'pointer',
+                }}
+              >
+                <span>{unitName}</span>
+                <span style={{ fontSize: '9.5px', fontWeight: 700, color: st.badgeColor, opacity: 0.92 }}>
+                  · {tierLabel}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 가로형 위상 SVG 캔버스 (1~4단계 순차 해금 헤더 + 충분한 라벨 여백) */}
       <div
         style={{
-          background: 'radial-gradient(ellipse at 48% 50%, rgba(255, 215, 0, 0.05) 0%, rgba(15, 18, 28, 0.72) 72%)',
+          background: 'radial-gradient(ellipse at 48% 52%, rgba(255, 215, 0, 0.05) 0%, rgba(15, 18, 28, 0.72) 72%)',
           border: '1px solid rgba(255, 255, 255, 0.07)',
           borderRadius: '10px',
           padding: '6px 4px 4px',
         }}
       >
         <svg
-          viewBox="0 0 360 198"
+          viewBox="0 0 360 212"
           style={{ width: '100%', height: 'auto', display: 'block', userSelect: 'none' }}
           role="img"
-          aria-label={`${activeSubjectName} 수학 역량 성장 맵`}
+          aria-label={`${activeSubjectName} ${activeUnitName} 수학 역량 성장 맵`}
         >
           <defs>
             <filter id="mgmGoldGlow" x="-40%" y="-40%" width="180%" height="180%">
@@ -387,24 +623,30 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
             </marker>
           </defs>
 
-          {/* 상·하단 영역 가이드 라벨 (노드 라벨과 충분한 간격 확보) */}
-          <text x="171" y="12" fill="rgba(148,163,184,0.58)" fontSize="7.4" fontWeight="600" textAnchor="middle">
-            표상 · 해석 영역
-          </text>
-          <text x="288" y="12" fill="rgba(148,163,184,0.52)" fontSize="7.4" fontWeight="600" textAnchor="middle">
-            심화 · 추론 영역
-          </text>
-          <text x="171" y="191" fill="rgba(148,163,184,0.58)" fontSize="7.4" fontWeight="600" textAnchor="middle">
-            연산 · 검증 영역
-          </text>
-          <text x="288" y="191" fill="rgba(148,163,184,0.52)" fontSize="7.4" fontWeight="600" textAnchor="middle">
-            논리 · 분류 영역
-          </text>
+          {/* 최상단 1~4단계 순차 해금 헤더 */}
+          {TIER_COLUMNS.map((col) => {
+            const isOpen = col.tier <= unlockedTier;
+            const isCurrent = col.tier === unlockedTier;
+            return (
+              <text
+                key={col.tier}
+                x={col.x}
+                y="13"
+                textAnchor="middle"
+                fontSize="7.4"
+                fontWeight={isCurrent ? '700' : '600'}
+                fill={isCurrent ? '#FFD700' : isOpen ? '#81C784' : 'rgba(148, 163, 184, 0.48)'}
+              >
+                {isOpen ? col.label : `🔒 ${col.label}`}
+              </text>
+            );
+          })}
+          <line x1="8" y1="21" x2="352" y2="21" stroke="rgba(255,255,255,0.06)" />
 
-          {/* 단계 구분선 */}
-          <line x1="101" y1="20" x2="101" y2="177" stroke="rgba(255,255,255,0.05)" strokeDasharray="2 3" />
-          <line x1="191" y1="20" x2="191" y2="177" stroke="rgba(255,255,255,0.05)" strokeDasharray="2 3" />
-          <line x1="266" y1="20" x2="266" y2="177" stroke="rgba(255,255,255,0.05)" strokeDasharray="2 3" />
+          {/* 단계 구분 세로선 */}
+          <line x1="101" y1="21" x2="101" y2="192" stroke="rgba(255,255,255,0.05)" strokeDasharray="2 3" />
+          <line x1="191" y1="21" x2="191" y2="192" stroke="rgba(255,255,255,0.05)" strokeDasharray="2 3" />
+          <line x1="266" y1="21" x2="266" y2="192" stroke="rgba(255,255,255,0.05)" strokeDasharray="2 3" />
 
           {/* 기본 연결선 */}
           {BASE_EDGES.map(([u, v]) => {
@@ -420,7 +662,7 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
                 y1={nu.y}
                 x2={nv.x}
                 y2={nv.y}
-                stroke={bothDone ? 'rgba(76, 175, 80, 0.42)' : 'rgba(148, 163, 184, 0.18)'}
+                stroke={bothDone ? 'rgba(76, 175, 80, 0.42)' : 'rgba(148, 163, 184, 0.17)'}
                 strokeWidth={bothDone ? 1.5 : 1.0}
               />
             );
@@ -464,9 +706,10 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
             const isSelected = n.id === selectedNodeId;
             const isActive = stObj.status === 'active';
             const isDone = stObj.status === 'done';
-            const isLockedDiamond = n.diamond && stObj.status === 'locked';
+            const isLocked = stObj.status === 'locked';
+            const isLockedDiamond = n.diamond && isLocked;
 
-            const labelY = n.y < 70 ? n.y - n.r - 5.5 : n.y + n.r + 10.5;
+            const labelY = n.y < 80 ? n.y - n.r - 6 : n.y + n.r + 10.5;
             const filterAttr = isActive ? 'url(#mgmGoldGlow)' : isDone ? 'url(#mgmGreenGlow)' : undefined;
 
             return (
@@ -475,7 +718,6 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
                 onClick={() => setSelectedNodeId(n.id)}
                 style={{ cursor: 'pointer' }}
               >
-                {/* 선택 외곽 링 */}
                 {isSelected && (
                   <circle
                     cx={n.x}
@@ -488,7 +730,6 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
                   />
                 )}
 
-                {/* 현재 단계 맥동 링 */}
                 {isActive && (
                   <circle
                     cx={n.x}
@@ -501,7 +742,6 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
                   />
                 )}
 
-                {/* 노드 도형 (마름모 또는 원) */}
                 {n.diamond ? (
                   <polygon
                     points={`${n.x},${n.y - n.r} ${n.x + n.r},${n.y} ${n.x},${n.y + n.r} ${n.x - n.r},${n.y}`}
@@ -522,7 +762,6 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
                   />
                 )}
 
-                {/* 내부 텍스트 (달성률 또는 잠금 아이콘) */}
                 <text
                   x={n.x}
                   y={n.y + 3}
@@ -534,7 +773,6 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
                   {isLockedDiamond ? '🔒' : stObj.pct > 0 ? `${stObj.pct}%` : '—'}
                 </text>
 
-                {/* 노드 한글 라벨 */}
                 <text
                   x={n.x}
                   y={labelY}
@@ -548,6 +786,11 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
               </g>
             );
           })}
+
+          {/* 하단 상·하 레인 안내 (노드와 완전 분리) */}
+          <text x="180" y="205" fill="rgba(148,163,184,0.48)" fontSize="6.9" textAnchor="middle">
+            상단: 표상 · 모델링 · 추론   |   하단: 연산 · 조건 검증 · 경우 분류
+          </text>
         </svg>
       </div>
 
