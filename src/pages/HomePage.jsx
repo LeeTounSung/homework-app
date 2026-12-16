@@ -6,6 +6,7 @@ import AdmissionBanner from '../components/AdmissionBanner';
 import ViewModeToggle from '../components/ViewModeToggle';
 import StudyTimer from '../components/StudyTimer';
 import MathLearning from '../components/MathLearning';
+import MathGrowthMap from '../components/MathGrowthMap';
 
 const formatDriveImageUrl = (url) => {
   if (!url || typeof url !== 'string') return url;
@@ -1908,20 +1909,26 @@ export default function HomePage() {
             ))
           )
         ) : activeTab === 'statistics' ? (
-          // --- 성적 통계 탭 (1행 3열: 이름 / 날짜 / 맞은거 틀린것 개수) ---
+          // --- 성적 통계 탭 (상단 수학 역량 성장 맵 + 한 줄 4열 요약 바 + 정오답 현황표) ---
           filteredData.length === 0 ? (
-            <div style={{ color: '#888', textAlign: 'center', marginTop: '50px' }}>
-              등록된 성적 기록이 없습니다.
+            <div style={{ padding: '0 12px' }}>
+              <MathGrowthMap
+                currentUser={currentUser}
+                isAdmin={isAdmin}
+                stats={{ totalCorrect: 0, totalIncorrect: 0, totalUnsolved: 0, accuracy: 0 }}
+              />
+              <div style={{ color: '#888', textAlign: 'center', marginTop: '36px' }}>
+                등록된 성적 기록이 없습니다.
+              </div>
             </div>
           ) : (
             <div style={{ padding: '0 12px' }}>
-              {/* 상단 1행 3열 요약 대시보드 카드 */}
+              {/* 최상단: 가로형 수학 역량 성장 맵 + 바로 아래 한 줄 컴팩트 요약 바 */}
               {(() => {
                 let totalCorrect = 0;
                 let totalIncorrect = 0;
                 let totalUnsolved = 0;
                 let totalSubmitted = 0;
-                let totalProblems = 0;
 
                 filteredData.forEach(section => {
                   section.homeworks.forEach(hw => {
@@ -1935,7 +1942,6 @@ export default function HomePage() {
                     totalSubmitted += sub.filter(p => p.status === 'submitted').length;
                     if (hw.problemGroups) {
                       const hwTotal = hw.problemGroups.reduce((sum, g) => sum + (g.problems ? g.problems.length : 0), 0);
-                      totalProblems += hwTotal;
                       if (hwCorrect + hwIncorrect > 0) {
                         totalUnsolved += Math.max(0, hwTotal - hwExempt - hwActualSub);
                       }
@@ -1947,53 +1953,64 @@ export default function HomePage() {
                 const accuracy = gradedTotal > 0 ? Math.round((totalCorrect / gradedTotal) * 100) : 0;
 
                 return (
-                  <div style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
-                    gap: '8px',
-                    marginBottom: '16px'
-                  }}>
+                  <>
+                    <MathGrowthMap
+                      currentUser={currentUser}
+                      isAdmin={isAdmin}
+                      stats={{ totalCorrect, totalIncorrect, totalUnsolved, accuracy }}
+                    />
                     <div style={{
-                      backgroundColor: '#1E2028',
-                      border: '1px solid rgba(76, 175, 80, 0.3)',
-                      borderRadius: '12px',
-                      padding: '10px 8px',
-                      textAlign: 'center'
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                      gap: '6px',
+                      marginBottom: '14px'
                     }}>
-                      <div style={{ fontSize: '11px', color: '#81C784', marginBottom: '2px', fontWeight: 'bold' }}>⭕ 맞은 문제</div>
-                      <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#4CAF50' }}>{totalCorrect}<span style={{ fontSize: '12px', fontWeight: 'normal', color: '#888' }}>개</span></div>
+                      <div style={{
+                        backgroundColor: '#1E2028',
+                        border: '1px solid rgba(76, 175, 80, 0.3)',
+                        borderRadius: '10px',
+                        padding: '7px 4px',
+                        textAlign: 'center',
+                        whiteSpace: 'nowrap'
+                      }}>
+                        <div style={{ fontSize: '10px', color: '#81C784', marginBottom: '2px', fontWeight: 'bold' }}>⭕ 맞음</div>
+                        <div style={{ fontSize: '15px', fontWeight: 'bold', color: '#4CAF50' }}>{totalCorrect}<span style={{ fontSize: '10px', fontWeight: 'normal', color: '#888' }}>개</span></div>
+                      </div>
+                      <div style={{
+                        backgroundColor: '#1E2028',
+                        border: '1px solid rgba(244, 67, 54, 0.3)',
+                        borderRadius: '10px',
+                        padding: '7px 4px',
+                        textAlign: 'center',
+                        whiteSpace: 'nowrap'
+                      }}>
+                        <div style={{ fontSize: '10px', color: '#E57373', marginBottom: '2px', fontWeight: 'bold' }}>❌ 틀림</div>
+                        <div style={{ fontSize: '15px', fontWeight: 'bold', color: '#EF5350' }}>{totalIncorrect}<span style={{ fontSize: '10px', fontWeight: 'normal', color: '#888' }}>개</span></div>
+                      </div>
+                      <div style={{
+                        backgroundColor: '#1E2028',
+                        border: '1px solid rgba(245, 158, 11, 0.35)',
+                        borderRadius: '10px',
+                        padding: '7px 4px',
+                        textAlign: 'center',
+                        whiteSpace: 'nowrap'
+                      }}>
+                        <div style={{ fontSize: '10px', color: '#FBBF24', marginBottom: '2px', fontWeight: 'bold' }}>⬜ 미풀이</div>
+                        <div style={{ fontSize: '15px', fontWeight: 'bold', color: '#F59E0B' }}>{totalUnsolved}<span style={{ fontSize: '10px', fontWeight: 'normal', color: '#888' }}>개</span></div>
+                      </div>
+                      <div style={{
+                        backgroundColor: '#1E2028',
+                        border: '1px solid rgba(255, 215, 0, 0.35)',
+                        borderRadius: '10px',
+                        padding: '7px 4px',
+                        textAlign: 'center',
+                        whiteSpace: 'nowrap'
+                      }}>
+                        <div style={{ fontSize: '10px', color: '#FFD700', marginBottom: '2px', fontWeight: 'bold' }}>🎯 정답률</div>
+                        <div style={{ fontSize: '15px', fontWeight: 'bold', color: '#FFD700' }}>{gradedTotal > 0 ? `${accuracy}%` : (totalSubmitted > 0 ? '대기' : '미응시')}</div>
+                      </div>
                     </div>
-                    <div style={{
-                      backgroundColor: '#1E2028',
-                      border: '1px solid rgba(244, 67, 54, 0.3)',
-                      borderRadius: '12px',
-                      padding: '10px 8px',
-                      textAlign: 'center'
-                    }}>
-                      <div style={{ fontSize: '11px', color: '#E57373', marginBottom: '2px', fontWeight: 'bold' }}>❌ 틀린 문제</div>
-                      <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#EF5350' }}>{totalIncorrect}<span style={{ fontSize: '12px', fontWeight: 'normal', color: '#888' }}>개</span></div>
-                    </div>
-                    <div style={{
-                      backgroundColor: '#1E2028',
-                      border: '1px solid rgba(245, 158, 11, 0.35)',
-                      borderRadius: '12px',
-                      padding: '10px 8px',
-                      textAlign: 'center'
-                    }}>
-                      <div style={{ fontSize: '11px', color: '#FBBF24', marginBottom: '2px', fontWeight: 'bold' }}>⬜ 못 푼 문제</div>
-                      <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#F59E0B' }}>{totalUnsolved}<span style={{ fontSize: '12px', fontWeight: 'normal', color: '#888' }}>개</span></div>
-                    </div>
-                    <div style={{
-                      backgroundColor: '#1E2028',
-                      border: '1px solid rgba(255, 215, 0, 0.3)',
-                      borderRadius: '12px',
-                      padding: '10px 8px',
-                      textAlign: 'center'
-                    }}>
-                      <div style={{ fontSize: '11px', color: '#FFD700', marginBottom: '2px', fontWeight: 'bold' }}>🎯 정답률</div>
-                      <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#FFD700' }}>{gradedTotal > 0 ? `${accuracy}%` : (totalSubmitted > 0 ? '채점대기' : '미응시')}</div>
-                    </div>
-                  </div>
+                  </>
                 );
               })()}
 
