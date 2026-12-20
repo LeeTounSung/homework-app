@@ -884,7 +884,20 @@ export const HomeworkProvider = ({ children }) => {
     }
   };
 
-  const submitHomeworkProblem = async (id, groupId, problemNumber, imageBase64, aiFeedback = null, aiGrade = null, studentAnswer = null) => {
+  const submitHomeworkProblem = async (id, groupId, problemNumber, imageBase64, aiFeedback = null, aiGrade = null, studentAnswer = null, telemetry = null) => {
+    const telemetryFields = {};
+    if (telemetry && typeof telemetry === 'object') {
+      const es = Number(telemetry.elapsedSec);
+      if (Number.isFinite(es) && es >= 1 && es <= 3600) {
+        telemetryFields.elapsedSec = Math.round(es);
+      }
+      if (['fast', 'normal', 'slow'].includes(telemetry.paceTag)) {
+        telemetryFields.paceTag = telemetry.paceTag;
+      }
+      if (['해석', '발상', '분기', '연산', '검증'].includes(telemetry.stuckStage)) {
+        telemetryFields.stuckStage = telemetry.stuckStage;
+      }
+    }
     setIsSaving(true);
     try {
       let shouldUploadToDrive = false;
@@ -980,7 +993,10 @@ export const HomeworkProvider = ({ children }) => {
             image_data: imageBase64 || finalImageUrl,
             student_answer: studentAnswer,
             ai_feedback: aiFeedback,
-            ai_grade: aiGrade
+            ai_grade: aiGrade,
+            ...(telemetryFields.elapsedSec !== undefined ? { elapsed_sec: telemetryFields.elapsedSec } : {}),
+            ...(telemetryFields.paceTag ? { pace_tag: telemetryFields.paceTag } : {}),
+            ...(telemetryFields.stuckStage ? { stuck_stage: telemetryFields.stuckStage } : {})
           })
         }).catch(err => console.log('Local Obsidian sync notice:', err));
       } catch (err) {
@@ -1010,7 +1026,8 @@ export const HomeworkProvider = ({ children }) => {
                 aiFeedback: aiFeedback !== undefined ? aiFeedback : null,
                 aiGrade: aiGrade !== undefined ? aiGrade : null,
                 hasBeenIncorrect: wasIncorrect,
-                wrongCount: prev.wrongCount || (prev.status === 'incorrect' ? 1 : 0)
+                wrongCount: prev.wrongCount || (prev.status === 'incorrect' ? 1 : 0),
+                ...telemetryFields
               };
             } else {
               newSubmitted.push({ 
@@ -1022,7 +1039,8 @@ export const HomeworkProvider = ({ children }) => {
                 aiFeedback: aiFeedback || null,
                 aiGrade: aiGrade || null,
                 wrongCount: 0,
-                hasBeenIncorrect: false
+                hasBeenIncorrect: false,
+                ...telemetryFields
               });
             }
             

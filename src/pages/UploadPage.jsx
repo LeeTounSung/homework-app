@@ -59,6 +59,27 @@ export default function UploadPage() {
   const [driveImageUrl, setDriveImageUrl] = useState(null);
   const [problemHistory, setProblemHistory] = useState([]);
   const [isBookmarked, setIsBookmarked] = useState(false);
+
+  // Lightweight 1-tap cognitive telemetry (optional)
+  const openedAtRef = useRef(Date.now());
+  const [liveElapsedSec, setLiveElapsedSec] = useState(0);
+  const [paceTag, setPaceTag] = useState('');
+  const [stuckStage, setStuckStage] = useState('');
+
+  useEffect(() => {
+    openedAtRef.current = Date.now();
+    setLiveElapsedSec(0);
+    const timer = setInterval(() => {
+      setLiveElapsedSec(Math.min(3600, Math.round((Date.now() - openedAtRef.current) / 1000)));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [id, groupId, problemId]);
+
+  const formatElapsed = (sec) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
   
   // Image Zoom Lightbox State
   const [zoomModalImage, setZoomModalImage] = useState(null);
@@ -129,6 +150,12 @@ export default function UploadPage() {
         }
         if (existingProblem.isBookmarked) {
           setIsBookmarked(true);
+        }
+        if (existingProblem.paceTag) {
+          setPaceTag(existingProblem.paceTag);
+        }
+        if (existingProblem.stuckStage) {
+          setStuckStage(existingProblem.stuckStage);
         }
         if (existingProblem.aiGrade) {
           setAiGrade(existingProblem.aiGrade);
@@ -254,7 +281,12 @@ export default function UploadPage() {
     }
 
     // 채점은 개별 문제 제출 시 실시간으로 하지 않고, 모든 문제 제출 후 [채점하기]로 일괄 진행합니다.
-    await submitHomeworkProblem(id, groupId, problemId, finalData, null, null, studentAnswer);
+    const elapsedSec = Math.max(1, Math.min(3600, Math.round((Date.now() - openedAtRef.current) / 1000)));
+    await submitHomeworkProblem(id, groupId, problemId, finalData, null, null, studentAnswer, {
+      elapsedSec,
+      paceTag: paceTag || null,
+      stuckStage: stuckStage || null
+    });
     navigate(-1);
   };
 
@@ -760,6 +792,91 @@ export default function UploadPage() {
               </div>
             </div>
           )}
+        </div>
+
+        {/* Lightweight optional 1-tap cognitive telemetry card */}
+        <div style={{
+          backgroundColor: '#161821',
+          borderRadius: '12px',
+          padding: '12px 14px',
+          border: '1px solid #2A2E3D',
+          marginTop: '14px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: '12.5px', fontWeight: '700', color: '#CBD5E1' }}>
+              ⏱️ 학습 체크 (선택 · 1-탭)
+            </span>
+            <span style={{
+              fontSize: '11.5px',
+              fontFamily: 'monospace',
+              color: '#93C5FD',
+              backgroundColor: '#1E293B',
+              padding: '2px 8px',
+              borderRadius: '10px',
+              border: '1px solid #334155'
+            }}>
+              {formatElapsed(liveElapsedSec)}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '11.5px', color: '#94A3B8', minWidth: '58px' }}>체감 시간</span>
+            {[
+              { key: 'fast', label: '⚡ 빠름' },
+              { key: 'normal', label: '⏱️ 보통' },
+              { key: 'slow', label: '🐢 오래 걸림' }
+            ].map(opt => {
+              const active = paceTag === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setPaceTag(active ? '' : opt.key)}
+                  style={{
+                    padding: '6px 10px',
+                    borderRadius: '16px',
+                    fontSize: '12px',
+                    fontWeight: active ? '700' : '500',
+                    cursor: 'pointer',
+                    border: active ? '1px solid #38BDF8' : '1px solid #334155',
+                    backgroundColor: active ? '#0C4A6E' : '#1E202B',
+                    color: active ? '#E0F2FE' : '#CBD5E1'
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '11.5px', color: '#94A3B8', minWidth: '58px' }}>막힌 단계</span>
+            {['해석', '발상', '분기', '연산', '검증'].map(stage => {
+              const active = stuckStage === stage;
+              return (
+                <button
+                  key={stage}
+                  type="button"
+                  onClick={() => setStuckStage(active ? '' : stage)}
+                  style={{
+                    padding: '6px 11px',
+                    borderRadius: '16px',
+                    fontSize: '12px',
+                    fontWeight: active ? '700' : '500',
+                    cursor: 'pointer',
+                    border: active ? '1px solid #F59E0B' : '1px solid #334155',
+                    backgroundColor: active ? '#78350F' : '#1E202B',
+                    color: active ? '#FEF3C7' : '#CBD5E1'
+                  }}
+                >
+                  {stage}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="submit-container" style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '16px' }}>
