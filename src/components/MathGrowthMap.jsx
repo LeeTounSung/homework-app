@@ -75,6 +75,15 @@ const LOCK_GUIDES = {
   4: '3단계(문제 모델링·조건 검증·심화 전환)를 통과하면 4단계 최상위 구간이 열립니다.',
 };
 
+function getLockGuide(tier, nodeMap = NODE_BY_ID) {
+  const m = nodeMap || NODE_BY_ID;
+  if (tier === 1) return LOCK_GUIDES[1];
+  if (tier === 2) return `1단계(${m.n10.label}·${m.n9.label})를 안정적으로 통과하면 2단계 응용 구간이 열립니다.`;
+  if (tier === 3) return `2단계(${m.n7.label}·${m.n8.label}·${m.n6.label})를 고르게 통과하면 3단계 심화 구간이 열립니다.`;
+  if (tier === 4) return `3단계(${m.n4.label}·${m.n5.label}·${m.g0.label})를 통과하면 4단계 최상위 구간이 열립니다.`;
+  return LOCK_GUIDES[tier] || '';
+}
+
 const DEFAULT_NOTES = {
   n10: '교과서 기본 정의와 성질을 차근차근 확인하는 시작 구간입니다.',
   n9:  '단원별 필수 대표 유형 풀이 흐름을 익히는 구간입니다.',
@@ -90,12 +99,14 @@ const DEFAULT_NOTES = {
 };
 
 function makeWaitingMap(studentName, subjectName, unitLabel) {
+  const skinned = getSkinnedNodes(subjectName);
+  const nodeMap = Object.fromEntries(skinned.map((n) => [n.id, n]));
   const nodes = {};
   NODES.forEach((n) => {
     nodes[n.id] = {
       pct: 0,
       status: n.id === 'n10' ? 'active' : 'locked',
-      note: n.id === 'n10' ? DEFAULT_NOTES.n10 : LOCK_GUIDES[n.tier],
+      note: n.id === 'n10' ? DEFAULT_NOTES.n10 : getLockGuide(n.tier, nodeMap),
     };
   });
   return {
@@ -142,7 +153,7 @@ function buildFallbackMap(studentName, stats) {
     nodes[n.id] = {
       pct,
       status,
-      note: status === 'locked' ? LOCK_GUIDES[n.tier] : DEFAULT_NOTES[n.id],
+      note: status === 'locked' ? getLockGuide(n.tier, NODE_BY_ID) : DEFAULT_NOTES[n.id],
     };
   });
   return {
@@ -176,6 +187,8 @@ function aggregateUnitsOverview(unitsObj, studentName, subjectName) {
   const maxTier = Math.max(...started.map(([, u]) => u.unlockedTier || u.tier || 1));
   const leadUnit = [...started].sort((a, b) => (b[1].tier || 0) - (a[1].tier || 0))[0][1];
 
+  const skinned = getSkinnedNodes(subjectName);
+  const nodeMap = Object.fromEntries(skinned.map((n) => [n.id, n]));
   const nodes = {};
   NODES.forEach((n) => {
     const avgPct = Math.round(
@@ -191,7 +204,7 @@ function aggregateUnitsOverview(unitsObj, studentName, subjectName) {
     nodes[n.id] = {
       pct: n.tier <= maxTier ? avgPct : 0,
       status,
-      note: status === 'locked' ? LOCK_GUIDES[n.tier] : (leadUnit.nodes?.[n.id]?.note || DEFAULT_NOTES[n.id]),
+      note: status === 'locked' ? getLockGuide(n.tier, nodeMap) : (leadUnit.nodes?.[n.id]?.note || DEFAULT_NOTES[n.id]),
     };
   });
 
@@ -421,6 +434,9 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
   );
   const selectedNodeMeta = displayNodeById[selectedNodeId] || displayNodeById.n10 || NODE_BY_ID.n10;
   const selectedNodeState = studentMap.nodes?.[selectedNodeId] || { pct: 0, status: 'locked', note: '' };
+  const selectedNodeNote = selectedNodeState.status === 'locked'
+    ? getLockGuide(selectedNodeMeta.tier, displayNodeById)
+    : (selectedNodeState.note || studentMap.summary);
   const statusChip = STATUS_META[selectedNodeState.status] || STATUS_META.locked;
 
   return (
@@ -864,7 +880,7 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
           </div>
         </div>
         <div style={{ fontSize: '11.5px', color: '#B4BCCB', lineHeight: 1.4 }}>
-          {selectedNodeState.note || studentMap.summary}
+          {selectedNodeNote}
         </div>
       </div>
     </div>
