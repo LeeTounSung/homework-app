@@ -60,20 +60,11 @@ export default function UploadPage() {
   const [problemHistory, setProblemHistory] = useState([]);
   const [isBookmarked, setIsBookmarked] = useState(false);
 
-  // Lightweight 1-tap cognitive telemetry (optional)
+  // Lightweight 1-tap cognitive telemetry (student-voluntary; auto-timer only for online tests)
   const openedAtRef = useRef(Date.now());
   const [liveElapsedSec, setLiveElapsedSec] = useState(0);
   const [paceTag, setPaceTag] = useState('');
   const [stuckStage, setStuckStage] = useState('');
-
-  useEffect(() => {
-    openedAtRef.current = Date.now();
-    setLiveElapsedSec(0);
-    const timer = setInterval(() => {
-      setLiveElapsedSec(Math.min(3600, Math.round((Date.now() - openedAtRef.current) / 1000)));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [id, groupId, problemId]);
 
   const formatElapsed = (sec) => {
     const m = Math.floor(sec / 60);
@@ -91,6 +82,17 @@ export default function UploadPage() {
   const latexPreviewRef = useRef(null);
   
   const hw = getHomeworkById(id);
+
+  // Track elapsed time only during live online tests (regular homework is solved on paper first)
+  useEffect(() => {
+    openedAtRef.current = Date.now();
+    setLiveElapsedSec(0);
+    if (!hw?.isOnlineTest) return;
+    const timer = setInterval(() => {
+      setLiveElapsedSec(Math.min(3600, Math.round((Date.now() - openedAtRef.current) / 1000)));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [id, groupId, problemId, hw?.isOnlineTest]);
 
   // MathJax typesetting for problem statement & student latex answer
   useEffect(() => {
@@ -281,12 +283,13 @@ export default function UploadPage() {
     }
 
     // 채점은 개별 문제 제출 시 실시간으로 하지 않고, 모든 문제 제출 후 [채점하기]로 일괄 진행합니다.
-    const elapsedSec = Math.max(1, Math.min(3600, Math.round((Date.now() - openedAtRef.current) / 1000)));
-    await submitHomeworkProblem(id, groupId, problemId, finalData, null, null, studentAnswer, {
-      elapsedSec,
-      paceTag: paceTag || null,
-      stuckStage: stuckStage || null
-    });
+    const elapsedSec = hw?.isOnlineTest
+      ? Math.max(1, Math.min(3600, Math.round((Date.now() - openedAtRef.current) / 1000)))
+      : null;
+    const telemetry = (elapsedSec !== null || paceTag || stuckStage)
+      ? { elapsedSec, paceTag: paceTag || null, stuckStage: stuckStage || null }
+      : null;
+    await submitHomeworkProblem(id, groupId, problemId, finalData, null, null, studentAnswer, telemetry);
     navigate(-1);
   };
 
@@ -807,19 +810,25 @@ export default function UploadPage() {
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: '12.5px', fontWeight: '700', color: '#CBD5E1' }}>
-              ⏱️ 학습 체크 (선택 · 1-탭)
+              📝 학습 체크 (선택 · 1-탭)
             </span>
-            <span style={{
-              fontSize: '11.5px',
-              fontFamily: 'monospace',
-              color: '#93C5FD',
-              backgroundColor: '#1E293B',
-              padding: '2px 8px',
-              borderRadius: '10px',
-              border: '1px solid #334155'
-            }}>
-              {formatElapsed(liveElapsedSec)}
-            </span>
+            {hw?.isOnlineTest ? (
+              <span style={{
+                fontSize: '11.5px',
+                fontFamily: 'monospace',
+                color: '#93C5FD',
+                backgroundColor: '#1E293B',
+                padding: '2px 8px',
+                borderRadius: '10px',
+                border: '1px solid #334155'
+              }}>
+                {formatElapsed(liveElapsedSec)}
+              </span>
+            ) : (
+              <span style={{ fontSize: '11px', color: '#64748B' }}>
+                안 눌러도 제출 가능
+              </span>
+            )}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
