@@ -16,6 +16,32 @@ const NODES = [
 
 const NODE_BY_ID = Object.fromEntries(NODES.map((n) => [n.id, n]));
 
+// Subject-aware label skins (keeps 11-node structure simple while matching subject semantics)
+const SUBJECT_NODE_SKINS = {
+  '공통수학1': {
+    n7: { label: '조건·식 해석', sub: '2단계 · 식 변형/구조' },
+    n8: { label: '대수 연산', sub: '2단계 · 전개/계산 속도' },
+  },
+  '확률과 통계': {
+    n7: { label: '상황 구조화', sub: '2단계 · 표/수형도 해석' },
+    n8: { label: '계산 정확도', sub: '2단계 · 경우/확률 연산' },
+  },
+  '확통': {
+    n7: { label: '상황 구조화', sub: '2단계 · 표/수형도 해석' },
+    n8: { label: '계산 정확도', sub: '2단계 · 경우/확률 연산' },
+  },
+  '기하': {
+    n7: { label: '도형·작도 해석', sub: '2단계 · 기하 성질 시각화' },
+    n8: { label: '좌표·벡터 계산', sub: '2단계 · 성분/대수 연산' },
+  },
+};
+
+function getSkinnedNodes(subjectName) {
+  const skin = SUBJECT_NODE_SKINS[subjectName];
+  if (!skin) return NODES;
+  return NODES.map((n) => (skin[n.id] ? { ...n, ...skin[n.id] } : n));
+}
+
 const TIER_COLUMNS = [
   { tier: 1, label: '1단계 기초', x: 53 },
   { tier: 2, label: '2단계 응용', x: 146 },
@@ -388,7 +414,12 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
   }, [activeStudentName, activeSubjectName, activeUnitName, studentMap?.focus]);
 
   const unlockedTier = studentMap.unlockedTier || 1;
-  const selectedNodeMeta = NODE_BY_ID[selectedNodeId] || NODE_BY_ID.n10;
+  const displayNodes = useMemo(() => getSkinnedNodes(activeSubjectName), [activeSubjectName]);
+  const displayNodeById = useMemo(
+    () => Object.fromEntries(displayNodes.map((n) => [n.id, n])),
+    [displayNodes]
+  );
+  const selectedNodeMeta = displayNodeById[selectedNodeId] || displayNodeById.n10 || NODE_BY_ID.n10;
   const selectedNodeState = studentMap.nodes?.[selectedNodeId] || { pct: 0, status: 'locked', note: '' };
   const statusChip = STATUS_META[selectedNodeState.status] || STATUS_META.locked;
 
@@ -700,7 +731,7 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
           })}
 
           {/* 노드들 */}
-          {NODES.map((n) => {
+          {displayNodes.map((n) => {
             const stObj = studentMap.nodes?.[n.id] || { pct: 0, status: 'locked' };
             const vis = getNodeVisual(stObj.status);
             const isSelected = n.id === selectedNodeId;
