@@ -94,7 +94,7 @@ const StatusIndicator = ({ hw }) => {
   const total = rawTotal - exemptCount;
   
   // Submitted count excludes exempt
-  const submittedCount = hw.submittedProblems ? hw.submittedProblems.filter(p => p.status !== 'exempt').length : 0;
+  const submittedCount = hw.submittedProblems ? hw.submittedProblems.filter(p => p && p.status !== 'exempt' && p.status !== 'unsubmitted').length : 0;
   
   if (total > 0) {
     const percent = Math.round((submittedCount / total) * 100);

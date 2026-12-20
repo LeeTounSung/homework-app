@@ -1092,10 +1092,16 @@ export const HomeworkProvider = ({ children }) => {
           let newSubmitted = [...hw.submittedProblems];
           if (existingIndex >= 0) {
             const currentItem = newSubmitted[existingIndex];
-            newSubmitted[existingIndex] = {
-              ...currentItem,
-              isBookmarked: !currentItem.isBookmarked
-            };
+            const nextBookmarked = !currentItem.isBookmarked;
+            const hasAnswer = Boolean(currentItem.studentAnswer && String(currentItem.studentAnswer).trim());
+            if (!nextBookmarked && currentItem.status === 'unsubmitted' && !isValidImageUrl(currentItem.imageUrl) && !hasAnswer) {
+              newSubmitted.splice(existingIndex, 1);
+            } else {
+              newSubmitted[existingIndex] = {
+                ...currentItem,
+                isBookmarked: nextBookmarked
+              };
+            }
           } else {
             newSubmitted.push({
               groupId,
@@ -1134,7 +1140,7 @@ export const HomeworkProvider = ({ children }) => {
           wrongCount: 0,
           history: []
         };
-    const currentAttempts = currentItem.attempts || (existingIndex >= 0 ? 1 : 0);
+    const currentAttempts = Number.isFinite(currentItem.attempts) ? currentItem.attempts : 0;
     const currentWrongCount = currentItem.wrongCount || (currentItem.status === 'incorrect' ? 1 : 0);
 
     let statusToSet = 'incorrect';
@@ -1154,16 +1160,26 @@ export const HomeworkProvider = ({ children }) => {
       newWrongCount = currentWrongCount + 1;
     }
 
-    const newAttempts = statusToSet === 'submitted' ? currentAttempts : (currentAttempts + 1);
     const mergedStudentAnswer = (extraFields && extraFields.studentAnswer !== undefined && extraFields.studentAnswer !== '')
       ? extraFields.studentAnswer
       : currentItem.studentAnswer;
+    const prevImg = isValidImageUrl(currentItem.imageUrl) ? currentItem.imageUrl : null;
     const mergedImageUrl = (extraFields && isValidImageUrl(extraFields.imageUrl))
       ? extraFields.imageUrl
-      : (isValidImageUrl(currentItem.imageUrl) ? currentItem.imageUrl : null);
+      : prevImg;
+
+    const isRedundantCorrectRegrade =
+      currentItem.status === 'correct' &&
+      statusToSet === 'correct' &&
+      mergedStudentAnswer === currentItem.studentAnswer &&
+      mergedImageUrl === prevImg;
+
+    const newAttempts = statusToSet === 'submitted'
+      ? currentAttempts
+      : (isRedundantCorrectRegrade ? Math.max(1, currentAttempts) : (currentAttempts + 1));
 
     const existingHistory = Array.isArray(currentItem.history) ? currentItem.history : [];
-    const nextHistory = statusToSet === 'submitted'
+    const nextHistory = (statusToSet === 'submitted' || isRedundantCorrectRegrade)
       ? existingHistory
       : [...existingHistory, {
           attempt: newAttempts,

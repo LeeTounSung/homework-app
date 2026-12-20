@@ -44,8 +44,8 @@ export default function EvaluatePage() {
 
   if (!hw) return <div style={{color: 'white', padding: '20px'}}>숙제를 찾을 수 없습니다.</div>;
 
-  // Filter out exempt problems from gallery
-  const submittedProblems = (hw.submittedProblems || []).filter(p => p.status !== 'exempt');
+  // Filter out exempt and unsubmitted problems from gallery
+  const submittedProblems = (hw.submittedProblems || []).filter(p => p && p.status !== 'exempt' && p.status !== 'unsubmitted');
   
   // To show proper labels, we map groupId back to the label name
   const groupLabelMap = {};
@@ -168,6 +168,7 @@ export default function EvaluatePage() {
             <div style={{ display: 'grid', gridTemplateColumns: isDesktopMode ? 'repeat(auto-fill, minmax(260px, 1fr))' : 'repeat(2, 1fr)', gap: '12px' }}>
               {sortedProblems.map(p => {
                 const label = groupLabelMap[p.groupId] || '';
+                const wasWrongBefore = p.status === 'correct' && ((p.wrongCount > 0) || Boolean(p.hasBeenIncorrect));
                 return (
                   <div key={`${p.groupId}-${p.problemNumber}`} style={{ backgroundColor: '#111', borderRadius: '12px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                     <div style={{ padding: '8px', backgroundColor: '#333', color: '#fff', fontSize: '14px', textAlign: 'center' }}>
@@ -237,10 +238,10 @@ export default function EvaluatePage() {
                         style={{ 
                           flex: 1, 
                           padding: '12px', 
-                          backgroundColor: p.status === 'correct' ? '#1A3320' : 'transparent', 
+                          backgroundColor: wasWrongBefore ? '#2E2410' : (p.status === 'correct' ? '#1A3320' : 'transparent'), 
                           border: 'none', 
                           borderRight: '1px solid #333',
-                          color: p.status === 'correct' ? '#4CAF50' : '#888',
+                          color: wasWrongBefore ? '#FBBF24' : (p.status === 'correct' ? '#4CAF50' : '#888'),
                           cursor: 'pointer',
                           fontWeight: 'bold',
                           display: 'flex',
@@ -250,10 +251,12 @@ export default function EvaluatePage() {
                           gap: '4px'
                         }}
                       >
-                        O 정답
-                        {p.status === 'correct' && p.attempts > 1 && (
-                          <span style={{ fontSize: '10px', color: '#888' }}>({p.attempts}회 시도)</span>
-                        )}
+                        {wasWrongBefore ? '⭕ 틀림후 맞춤' : 'O 정답'}
+                        {wasWrongBefore ? (
+                          <span style={{ fontSize: '10px', color: '#FBBF24' }}>(오답 {p.wrongCount || 1}회)</span>
+                        ) : (p.status === 'correct' && p.attempts > 1 && (
+                          <span style={{ fontSize: '10px', color: '#888' }}>({p.attempts}회차)</span>
+                        ))}
                       </button>
                       <button 
                         onClick={() => evaluateSingleProblem(id, p.groupId, p.problemNumber, false)}

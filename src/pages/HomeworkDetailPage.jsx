@@ -200,7 +200,7 @@ export default function HomeworkDetailPage() {
   const exemptCount = submittedProblems.filter(p => p.status === 'exempt').length;
   const totalQuestions = rawTotal - exemptCount;
   
-  const actualSubmittedCount = submittedProblems.filter(p => p.status !== 'exempt').length;
+  const actualSubmittedCount = submittedProblems.filter(p => p && p.status !== 'exempt' && p.status !== 'unsubmitted').length;
   
   const progressPercent = totalQuestions > 0 ? (actualSubmittedCount / totalQuestions) * 100 : 0;
 
