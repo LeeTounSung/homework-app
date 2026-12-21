@@ -305,6 +305,12 @@
       font-weight: 700;
       cursor: pointer;
     }
+    @media print {
+      header, .playground, .meta-footer { display: none !important; }
+      body { background: #ffffff !important; }
+      main { padding: 0 !important; max-width: 100% !important; }
+      .card, .hero-title { box-shadow: none !important; border: none !important; }
+    }
   </style>
 </head>
 <body>
@@ -314,7 +320,8 @@
       <span class="badge">MATH</span>
     </div>
     <div class="header-actions">
-      <a class="btn" href="./index.html">📚 숙제앱</a>
+      <a class="btn" id="btn-homework-app" href="./index.html">📚 숙제앱</a>
+      <button class="btn" id="btn-print" title="인쇄 / PDF 저장">🖨️ PDF</button>
       <button class="btn" id="btn-font-up" title="글자 크게">A+</button>
       <button class="btn" id="btn-font-down" title="글자 작게">A-</button>
     </div>
@@ -348,6 +355,9 @@
     }
 
     let fontSize = 15.5;
+    document.getElementById("btn-print").addEventListener("click", () => {
+      window.print();
+    });
     document.getElementById("btn-font-up").addEventListener("click", () => {
       fontSize = Math.min(22, fontSize + 1.5);
       document.getElementById("content").style.fontSize = fontSize + "px";
@@ -383,7 +393,7 @@
       const embed = queryParams.get("embed") === "1" || hashParams.get("embed") === "1";
 
       if (embed) {
-        const hwBtn = document.querySelector('a.btn[href*="homework-app"]');
+        const hwBtn = document.getElementById("btn-homework-app");
         if (hwBtn) hwBtn.style.display = "none";
       }
 

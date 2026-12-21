@@ -545,7 +545,7 @@ export default function HomePage() {
         studentName: targetOwner,
         title: schoolTitle.trim(),
         subject: schoolSubject,
-        category: schoolCategory,
+        category: (!isAdmin && schoolCategory === '💎 맞춤 정리·변형') ? '📄 프린트/유인물' : schoolCategory,
         pdfUrl: schoolPdfUrl.trim(),
         imageUrl: schoolImage || '',
         memo: schoolMemo.trim(),
@@ -2641,12 +2641,13 @@ export default function HomePage() {
                 </p>
               </div>
 
+              {(isAdmin || schoolCategoryFilter !== '💎 맞춤 정리·변형') && (
               <button
                 type="button"
                 onClick={() => {
                   setSchoolTitle('');
                   setSchoolSubject('공통수학1');
-                  setSchoolCategory('📄 프린트/유인물');
+                  setSchoolCategory(isAdmin && schoolCategoryFilter === '💎 맞춤 정리·변형' ? '💎 맞춤 정리·변형' : '📄 프린트/유인물');
                   setSchoolImage(null);
                   setSchoolMemo('');
                   setIsSchoolModalOpen(true);
@@ -2667,8 +2668,9 @@ export default function HomePage() {
                   whiteSpace: 'nowrap'
                 }}
               >
-                <span>➕ 학교 자료 등록</span>
+                <span>{isAdmin && schoolCategoryFilter === '💎 맞춤 정리·변형' ? '➕ 맞춤 정리·변형 등록' : '➕ 학교 자료 등록'}</span>
               </button>
+              )}
             </div>
 
             {/* Search + Category & Subject Tabs (수학자료와 동일한 2단 구조) */}
@@ -2791,32 +2793,36 @@ export default function HomePage() {
                       </h3>
                       <p style={{ color: '#9CA3AF', fontSize: '12.5px', margin: '0 0 16px 0' }}>
                         {schoolCategoryFilter === '💎 맞춤 정리·변형'
-                          ? '단원 핵심 정리와 소수 정예 고난도·복습 변형 문제를 등록하면 수식·TikZ 뷰어로 바로 열람할 수 있습니다!'
-                          : '학교 프린트·부교재 또는 맞춤 정리·변형 자료를 등록해 보세요!'}
+                          ? (isAdmin
+                            ? '단원 핵심 정리와 소수 정예 고난도·복습 변형 문제를 등록하면 수식·TikZ 뷰어로 바로 열람할 수 있습니다!'
+                            : '선생님과 AI가 준비한 맞춤 핵심 정리·고난도 변형 학습지가 여기에 게시됩니다.')
+                          : '학교 프린트·부교재 자료를 등록해 보세요!'}
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSchoolTitle('');
-                          setSchoolSubject('공통수학1');
-                          setSchoolCategory(schoolCategoryFilter !== '전체' ? schoolCategoryFilter : '📄 프린트/유인물');
-                          setSchoolImage(null);
-                          setSchoolMemo('');
-                          setIsSchoolModalOpen(true);
-                        }}
-                        style={{
-                          padding: '8px 18px',
-                          borderRadius: '10px',
-                          backgroundColor: schoolCategoryFilter === '💎 맞춤 정리·변형' ? '#6D28D9' : '#D97706',
-                          color: '#fff',
-                          border: 'none',
-                          fontWeight: 'bold',
-                          fontSize: '13px',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        {schoolCategoryFilter === '💎 맞춤 정리·변형' ? '➕ 맞춤 정리·변형 등록' : '➕ 학교 자료 올리기'}
-                      </button>
+                      {(isAdmin || schoolCategoryFilter !== '💎 맞춤 정리·변형') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSchoolTitle('');
+                            setSchoolSubject('공통수학1');
+                            setSchoolCategory(schoolCategoryFilter !== '전체' ? schoolCategoryFilter : '📄 프린트/유인물');
+                            setSchoolImage(null);
+                            setSchoolMemo('');
+                            setIsSchoolModalOpen(true);
+                          }}
+                          style={{
+                            padding: '8px 18px',
+                            borderRadius: '10px',
+                            backgroundColor: schoolCategoryFilter === '💎 맞춤 정리·변형' ? '#6D28D9' : '#D97706',
+                            color: '#fff',
+                            border: 'none',
+                            fontWeight: 'bold',
+                            fontSize: '13px',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {schoolCategoryFilter === '💎 맞춤 정리·변형' ? '➕ 맞춤 정리·변형 등록' : '➕ 학교 자료 올리기'}
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div style={{
@@ -4411,7 +4417,7 @@ export default function HomePage() {
                   >
                     <option value="📄 프린트/유인물">📄 프린트/유인물</option>
                     <option value="📚 부교재">📚 부교재</option>
-                    <option value="💎 맞춤 정리·변형">💎 맞춤 정리·변형</option>
+                    {isAdmin && <option value="💎 맞춤 정리·변형">💎 맞춤 정리·변형</option>}
                     <option value="📝 기출/예상">📝 기출/예상</option>
                     <option value="📌 기타">📌 기타</option>
                   </select>
