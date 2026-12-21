@@ -459,7 +459,7 @@ export default function HomePage() {
   useEffect(() => {
     if (!selectedSchoolMaterial || !isMathNoteMaterial(selectedSchoolMaterial)) return;
     const rawUrl = String(selectedSchoolMaterial.pdfUrl || '').trim();
-    if (isMdOrMiniappUrl(rawUrl)) return; // loaded via URL directly
+    if (isMdOrMiniappUrl(rawUrl)) return;
     const pushDoc = () => {
       try {
         miniappIframeRef.current?.contentWindow?.postMessage(
@@ -476,10 +476,8 @@ export default function HomePage() {
       if (ev?.data?.type === 'MINIAPP_READY') pushDoc();
     };
     window.addEventListener('message', onMsg);
-    const timer = setTimeout(pushDoc, 350);
     return () => {
       window.removeEventListener('message', onMsg);
-      clearTimeout(timer);
     };
   }, [selectedSchoolMaterial]);
 
@@ -4523,7 +4521,7 @@ export default function HomePage() {
       {selectedSchoolMaterial && (() => {
         const isMathNote = isMathNoteMaterial(selectedSchoolMaterial);
         const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '') + '/';
-        let miniappSrc = `${base}miniapp.html?embed=1`;
+        let miniappSrc = `${base}miniapp.html?embed=1&storage=1`;
         if (isMathNote && isMdOrMiniappUrl(selectedSchoolMaterial.pdfUrl)) {
           const rawUrl = String(selectedSchoolMaterial.pdfUrl || '').trim();
           if (rawUrl.includes('miniapp.html')) {
@@ -4532,6 +4530,13 @@ export default function HomePage() {
             const mdHref = rawUrl.startsWith('http') ? rawUrl : `${base}${rawUrl.replace(/^\/+/, '')}`;
             miniappSrc = `${base}miniapp.html?embed=1&t=${encodeURIComponent(selectedSchoolMaterial.title || '')}&src=${encodeURIComponent(mdHref)}`;
           }
+        } else if (isMathNote) {
+          try {
+            sessionStorage.setItem('arbalest_miniapp_inline_doc', JSON.stringify({
+              title: selectedSchoolMaterial.title || '맞춤 정리 · 변형 학습지',
+              body: selectedSchoolMaterial.memo || ''
+            }));
+          } catch (e) {}
         }
         return (
         <div className="modal-overlay" style={{
@@ -4591,23 +4596,10 @@ export default function HomePage() {
                 marginBottom: '12px'
               }}>
                 <iframe
+                  key={selectedSchoolMaterial.id}
                   ref={miniappIframeRef}
                   src={miniappSrc}
                   title={selectedSchoolMaterial.title}
-                  onLoad={() => {
-                    if (!isMdOrMiniappUrl(selectedSchoolMaterial.pdfUrl)) {
-                      try {
-                        miniappIframeRef.current?.contentWindow?.postMessage(
-                          {
-                            type: 'RENDER_MATH_DOC',
-                            title: selectedSchoolMaterial.title || '맞춤 정리 · 변형 학습지',
-                            body: selectedSchoolMaterial.memo || ''
-                          },
-                          '*'
-                        );
-                      } catch (e) {}
-                    }
-                  }}
                   style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
                 />
               </div>

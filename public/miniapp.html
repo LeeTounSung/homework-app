@@ -390,11 +390,26 @@
       const t = hashParams.get("t") || queryParams.get("t");
       const raw = hashParams.get("md") || queryParams.get("md");
       const src = queryParams.get("src") || hashParams.get("src");
+      const storage = queryParams.get("storage") === "1" || hashParams.get("storage") === "1";
       const embed = queryParams.get("embed") === "1" || hashParams.get("embed") === "1";
 
       if (embed) {
         const hwBtn = document.getElementById("btn-homework-app");
         if (hwBtn) hwBtn.style.display = "none";
+      }
+
+      if (storage) {
+        try {
+          const cached = sessionStorage.getItem("arbalest_miniapp_inline_doc");
+          if (cached) {
+            const obj = JSON.parse(cached);
+            return {
+              title: obj.title || t || "맞춤 정리 · 변형 학습지",
+              body: stripYamlFrontmatter(obj.body || ""),
+              embed,
+            };
+          }
+        } catch (e) {}
       }
 
       if (d) {
@@ -420,16 +435,25 @@
       return null;
     }
 
+    let lastRenderedBody = null;
+
     function loadTikzJaxScript() {
       const existing = document.getElementById("tikzjax-script");
       if (existing) existing.remove();
       const s = document.createElement("script");
       s.id = "tikzjax-script";
       s.src = "https://tikzjax.com/v1/tikzjax.js";
+      s.onload = () => {
+        if (document.readyState === "complete") {
+          setTimeout(() => window.dispatchEvent(new Event("load")), 50);
+        }
+      };
       document.body.appendChild(s);
     }
 
     function renderMathDocument(markdownText) {
+      if (markdownText === lastRenderedBody) return;
+      lastRenderedBody = markdownText;
       const contentEl = document.getElementById("content");
 
       // 1. Protect TikZ blocks
