@@ -283,6 +283,7 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
   const [adminSelectedStudent, setAdminSelectedStudent] = useState('');
   const [selectedSubject, setSelectedSubject] = useState('');
   const [selectedUnit, setSelectedUnit] = useState('전체');
+  const [selectedSubunit, setSelectedSubunit] = useState('전체');
   const [selectedNodeId, setSelectedNodeId] = useState('n10');
 
   useEffect(() => {
@@ -376,6 +377,7 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
   }, [activeSubjectEntry]);
 
   useEffect(() => {
+    setSelectedSubunit('전체');
     if (unitEntries.length === 0) {
       setSelectedUnit('전체');
       return;
@@ -394,10 +396,50 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
     return '전체';
   }, [selectedUnit, activeSubjectEntry]);
 
+  const activeSubunitName = useMemo(() => {
+    if (activeUnitName === '전체' || selectedSubunit === '전체') return '전체';
+    if (activeSubjectEntry?.units?.[activeUnitName]?.subunits?.[selectedSubunit]) {
+      return selectedSubunit;
+    }
+    return '전체';
+  }, [activeUnitName, selectedSubunit, activeSubjectEntry]);
+
+  const subunitChipItems = useMemo(() => {
+    if (!activeSubjectEntry?.units) return [];
+    if (activeUnitName !== '전체') {
+      const subs = activeSubjectEntry.units[activeUnitName]?.subunits;
+      if (!subs || typeof subs !== 'object') return [];
+      return Object.entries(subs).map(([subName, subData]) => ({
+        parentUnit: activeUnitName,
+        subName,
+        data: subData,
+      }));
+    }
+    const all = [];
+    Object.entries(activeSubjectEntry.units).forEach(([uName, uData]) => {
+      if (uData?.subunits && typeof uData.subunits === 'object') {
+        Object.entries(uData.subunits).forEach(([subName, subData]) => {
+          all.push({ parentUnit: uName, subName, data: subData });
+        });
+      }
+    });
+    return all;
+  }, [activeSubjectEntry, activeUnitName]);
+
   const studentMap = useMemo(() => {
     if (activeSubjectEntry?.units && Object.keys(activeSubjectEntry.units).length > 0) {
       if (activeUnitName !== '전체' && activeSubjectEntry.units[activeUnitName]) {
         const u = activeSubjectEntry.units[activeUnitName];
+        if (activeSubunitName !== '전체' && u.subunits?.[activeSubunitName]) {
+          const su = u.subunits[activeSubunitName];
+          return {
+            ...su,
+            studentName: activeStudentName,
+            subject: activeSubjectName,
+            unitName: `${activeUnitName} › ${activeSubunitName}`,
+            unlockedTier: su.unlockedTier || Math.max(1, su.tier || 0),
+          };
+        }
         return {
           ...u,
           studentName: activeStudentName,
@@ -418,13 +460,13 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
       };
     }
     return buildFallbackMap(activeStudentName, stats);
-  }, [activeSubjectEntry, activeUnitName, activeStudentName, activeSubjectName, stats]);
+  }, [activeSubjectEntry, activeUnitName, activeSubunitName, activeStudentName, activeSubjectName, stats]);
 
   useEffect(() => {
     if (studentMap?.focus) {
       setSelectedNodeId(studentMap.focus);
     }
-  }, [activeStudentName, activeSubjectName, activeUnitName, studentMap?.focus]);
+  }, [activeStudentName, activeSubjectName, activeUnitName, activeSubunitName, studentMap?.focus]);
 
   const unlockedTier = studentMap.unlockedTier || 1;
   const displayNodes = useMemo(() => getSkinnedNodes(activeSubjectName), [activeSubjectName]);
@@ -575,15 +617,18 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
             alignItems: 'center',
             gap: '5px',
             flexWrap: 'wrap',
-            marginBottom: '8px',
+            marginBottom: subunitChipItems.length > 0 ? '6px' : '8px',
           }}
         >
           <span style={{ fontSize: '10.5px', color: '#8E96AA', marginRight: '2px', fontWeight: 600 }}>
-            단원
+            대단원
           </span>
           <button
             type="button"
-            onClick={() => setSelectedUnit('전체')}
+            onClick={() => {
+              setSelectedUnit('전체');
+              setSelectedSubunit('전체');
+            }}
             style={{
               fontSize: '10.5px',
               fontWeight: activeUnitName === '전체' ? 700 : 500,
@@ -610,7 +655,10 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
               <button
                 key={unitName}
                 type="button"
-                onClick={() => setSelectedUnit(unitName)}
+                onClick={() => {
+                  setSelectedUnit(unitName);
+                  setSelectedSubunit('전체');
+                }}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -629,6 +677,86 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
                 <span style={{ fontSize: '9.5px', fontWeight: 700, color: st.badgeColor, opacity: 0.92 }}>
                   · {tierLabel}
                 </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 세부 단원(소단원) 선택 바 */}
+      {subunitChipItems.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '4px',
+            flexWrap: 'wrap',
+            marginBottom: '8px',
+            padding: '5px 7px',
+            borderRadius: '8px',
+            background: 'rgba(12, 14, 22, 0.65)',
+            border: '1px solid rgba(148, 163, 184, 0.12)',
+          }}
+        >
+          <span style={{ fontSize: '10px', color: '#7C859B', marginRight: '2px', fontWeight: 600 }}>
+            세부
+          </span>
+          {activeUnitName !== '전체' && (
+            <button
+              type="button"
+              onClick={() => setSelectedSubunit('전체')}
+              style={{
+                fontSize: '10px',
+                fontWeight: activeSubunitName === '전체' ? 700 : 500,
+                padding: '2px 7px',
+                borderRadius: '6px',
+                border: activeSubunitName === '전체'
+                  ? '1px solid rgba(255, 215, 0, 0.5)'
+                  : '1px solid rgba(148, 163, 184, 0.18)',
+                background: activeSubunitName === '전체'
+                  ? 'rgba(255, 215, 0, 0.14)'
+                  : 'rgba(20, 23, 34, 0.9)',
+                color: activeSubunitName === '전체' ? '#FFD700' : '#94A3B8',
+                cursor: 'pointer',
+              }}
+            >
+              {activeUnitName} 전체
+            </button>
+          )}
+          {subunitChipItems.map(({ parentUnit, subName, data }) => {
+            const active = activeUnitName === parentUnit && activeSubunitName === subName;
+            const tier = data?.tier || 0;
+            const tierLabel = data?.tierLabel || (tier > 0 ? `${tier}단계` : '대기');
+            const st = getUnitTierChipStyle(tier, active);
+            return (
+              <button
+                key={`${parentUnit}::${subName}`}
+                type="button"
+                title={`${parentUnit} › ${subName}`}
+                onClick={() => {
+                  setSelectedUnit(parentUnit);
+                  setSelectedSubunit(subName);
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                  fontSize: '10px',
+                  fontWeight: active ? 700 : 500,
+                  padding: '2px 7px',
+                  borderRadius: '6px',
+                  border: st.border,
+                  background: st.background,
+                  color: st.color,
+                  cursor: 'pointer',
+                }}
+              >
+                <span>{subName}</span>
+                {tier > 0 && (
+                  <span style={{ fontSize: '9px', fontWeight: 700, color: st.badgeColor }}>
+                    · {tierLabel}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -853,6 +981,21 @@ export default function MathGrowthMap({ currentUser, isAdmin, stats }) {
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '3px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flexWrap: 'wrap' }}>
+            {activeSubunitName !== '전체' && (
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  padding: '1px 6px',
+                  borderRadius: '5px',
+                  background: 'rgba(59, 130, 246, 0.16)',
+                  color: '#93C5FD',
+                  border: '1px solid rgba(96, 165, 250, 0.32)',
+                }}
+              >
+                {activeUnitName} › {activeSubunitName}
+              </span>
+            )}
             <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#F3F4F6' }}>
               {selectedNodeMeta.label}
             </span>
