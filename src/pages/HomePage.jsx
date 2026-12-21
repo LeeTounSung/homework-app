@@ -4623,10 +4623,9 @@ export default function HomePage() {
             {/* PDF viewer & Action bar */}
             {selectedSchoolMaterial.pdfUrl && (() => {
               const rawPdf = (selectedSchoolMaterial.pdfUrl || '').trim();
-              let pdfSrc = rawPdf;
-              if (!pdfSrc.startsWith('http://') && !pdfSrc.startsWith('https://')) {
-                pdfSrc = `${base}${pdfSrc.replace(/^\/+/, '')}`;
-              }
+              const { viewHref, downloadHref, isDrive } = resolveArchiveDriveLinks(rawPdf);
+              const pdfSrc = viewHref || rawPdf;
+              const pdfDown = downloadHref || pdfSrc;
               return (
                 <div style={{ marginBottom: '18px' }}>
                   <div style={{
@@ -4653,10 +4652,10 @@ export default function HomePage() {
                       </div>
                     </div>
                     <a
-                      href={pdfSrc}
+                      href={pdfDown}
                       target="_blank"
                       rel="noopener noreferrer"
-                      download={selectedSchoolMaterial.downloadName || true}
+                      download={!isDrive ? (selectedSchoolMaterial.downloadName || true) : undefined}
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
