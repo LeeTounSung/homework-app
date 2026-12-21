@@ -2836,9 +2836,9 @@ export default function HomePage() {
                       {/* 테이블 헤더 */}
                       <div style={{
                         display: 'grid',
-                        gridTemplateColumns: isDesktopMode ? '130px 1fr 125px 150px' : '85px 1fr 96px',
-                        gap: '10px',
-                        padding: '10px 14px',
+                        gridTemplateColumns: isDesktopMode ? '130px 1fr 115px 185px' : (isAdmin ? '74px 1fr 124px' : '74px 1fr 86px'),
+                        gap: isDesktopMode ? '10px' : '8px',
+                        padding: isDesktopMode ? '10px 14px' : '10px 10px',
                         backgroundColor: '#1B2234',
                         borderBottom: '1px solid #263047',
                         fontSize: '12px',
@@ -2848,48 +2848,61 @@ export default function HomePage() {
                         <span>과목 · 학생</span>
                         <span>자료명 (총 {visibleSchoolRows.length}건)</span>
                         {isDesktopMode && <span style={{ textAlign: 'center' }}>구분</span>}
-                        <span style={{ textAlign: 'right' }}>열람 / 다운로드</span>
+                        <span style={{ textAlign: 'right' }}>열람 / 다운</span>
                       </div>
 
-                      {/* 1줄 리스트 행 */}
+                      {/* 1줄 리스트 행 (수학자료 탭과 동일한 깔끔한 모바일/PC 규격) */}
                       {visibleSchoolRows.map((item, idx) => {
                         const isMathNote = isMathNoteMaterial(item);
                         const isCustomCat = item.category === '💎 맞춤 정리·변형';
                         const { viewHref: pdfHref, downloadHref: pdfDownloadHref, isDrive: isSchoolDrive } = resolveArchiveDriveLinks(isMathNote ? '' : item.pdfUrl);
-                        const previewText = getSchoolPreviewText(item);
+                        const catLabel = (item.category || '자료').replace(/^[^\w가-힣]+\s*/, '');
                         return (
                           <div
                             key={item.id || idx}
                             onClick={() => setSelectedSchoolMaterial(item)}
                             style={{
                               display: 'grid',
-                              gridTemplateColumns: isDesktopMode ? '130px 1fr 125px 150px' : '85px 1fr 96px',
-                              gap: '10px',
+                              gridTemplateColumns: isDesktopMode ? '130px 1fr 115px 185px' : (isAdmin ? '74px 1fr 124px' : '74px 1fr 86px'),
+                              gap: isDesktopMode ? '10px' : '8px',
                               alignItems: 'center',
-                              padding: '12px 14px',
+                              padding: isDesktopMode ? '10px 14px' : '10px 10px',
                               borderBottom: idx < visibleSchoolRows.length - 1 ? '1px solid #1E2638' : 'none',
+                              backgroundColor: idx % 2 === 1 ? 'rgba(255,255,255,0.015)' : 'transparent',
                               cursor: 'pointer',
                               transition: 'background-color 0.15s'
                             }}
                           >
                             {/* 과목 · 학생 */}
-                            <div style={{ minWidth: 0 }}>
-                              <div style={{ fontSize: '12.5px', fontWeight: '700', color: isCustomCat ? '#A78BFA' : '#60A5FA', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                              <span style={{ fontSize: '12px', fontWeight: '700', color: isCustomCat ? '#A78BFA' : '#60A5FA', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {item.subject || '수학'}
-                              </div>
-                              <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                👤 {item.studentName || '공통'}
-                              </div>
+                              </span>
+                              <span style={{ fontSize: '11px', color: '#94A3B8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {item.studentName || '공통'}
+                              </span>
                             </div>
 
-                            {/* 자료명 */}
+                            {/* 자료명 + 모바일 구분 뱃지 */}
                             <div style={{ minWidth: 0 }}>
-                              <div style={{ fontSize: '13.5px', fontWeight: '700', color: '#F1F5F9', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              <div style={{ fontSize: isDesktopMode ? '13.5px' : '13px', fontWeight: '600', color: '#F1F5F9', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {item.title}
                               </div>
-                              {previewText && (
-                                <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                  {previewText}
+                              {!isDesktopMode && (
+                                <div style={{ marginTop: '3px' }}>
+                                  <span style={{
+                                    display: 'inline-block',
+                                    fontSize: '10px',
+                                    fontWeight: '700',
+                                    padding: '1px 6px',
+                                    borderRadius: '999px',
+                                    backgroundColor: isCustomCat ? 'rgba(139,92,246,0.18)' : 'rgba(245,158,11,0.14)',
+                                    color: isCustomCat ? '#C4B5FD' : '#FBBF24',
+                                    border: isCustomCat ? '1px solid rgba(167,139,250,0.45)' : '1px solid rgba(245,158,11,0.35)',
+                                    whiteSpace: 'nowrap'
+                                  }}>
+                                    {catLabel}
+                                  </span>
                                 </div>
                               )}
                             </div>
@@ -2901,38 +2914,37 @@ export default function HomePage() {
                                   display: 'inline-block',
                                   fontSize: '11px',
                                   fontWeight: '700',
-                                  padding: '3px 9px',
+                                  padding: '2px 8px',
                                   borderRadius: '999px',
                                   backgroundColor: isCustomCat ? 'rgba(139,92,246,0.18)' : 'rgba(245,158,11,0.14)',
                                   color: isCustomCat ? '#C4B5FD' : '#FBBF24',
                                   border: isCustomCat ? '1px solid rgba(167,139,250,0.45)' : '1px solid rgba(245,158,11,0.35)',
                                   whiteSpace: 'nowrap'
                                 }}>
-                                  {(item.category || '자료').replace(/^[^\w가-힣]+\s*/, '')}
+                                  {catLabel}
                                 </span>
                               </div>
                             )}
 
-                            {/* 열람 / 다운로드 */}
-                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
+                            {/* 열람 / 다운로드 / (관리자) 삭제 */}
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: isDesktopMode ? '5px' : '4px', alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
                               {isMathNote ? (
                                 <button
                                   type="button"
                                   onClick={() => setSelectedSchoolMaterial(item)}
                                   style={{
-                                    padding: '6px 11px',
-                                    borderRadius: '7px',
+                                    padding: isDesktopMode ? '4px 10px' : '4px 7px',
+                                    borderRadius: '6px',
                                     background: 'linear-gradient(135deg, #4F46E5 0%, #7C3AED 100%)',
                                     border: '1px solid rgba(196,181,253,0.45)',
                                     color: '#FFFFFF',
                                     fontWeight: '700',
-                                    fontSize: '11.5px',
+                                    fontSize: isDesktopMode ? '11.5px' : '11px',
                                     cursor: 'pointer',
-                                    whiteSpace: 'nowrap',
-                                    boxShadow: '0 2px 8px rgba(79,70,229,0.35)'
+                                    whiteSpace: 'nowrap'
                                   }}
                                 >
-                                  📐 학습지 보기
+                                  {isDesktopMode ? '📐 학습지 보기' : '보기'}
                                 </button>
                               ) : pdfHref ? (
                                 <>
@@ -2941,18 +2953,18 @@ export default function HomePage() {
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     style={{
-                                      padding: '5px 10px',
+                                      padding: isDesktopMode ? '4px 9px' : '4px 6px',
                                       borderRadius: '6px',
                                       backgroundColor: '#1E293B',
                                       border: '1px solid #3B82F6',
                                       color: '#93C5FD',
                                       fontWeight: '700',
-                                      fontSize: '11.5px',
+                                      fontSize: isDesktopMode ? '11.5px' : '11px',
                                       textDecoration: 'none',
                                       whiteSpace: 'nowrap'
                                     }}
                                   >
-                                    📄 보기
+                                    {isDesktopMode ? '📄 보기' : '보기'}
                                   </a>
                                   <a
                                     href={pdfDownloadHref || pdfHref}
@@ -2960,17 +2972,17 @@ export default function HomePage() {
                                     rel={isSchoolDrive ? 'noopener noreferrer' : undefined}
                                     download={!isSchoolDrive ? (item.downloadName || true) : undefined}
                                     style={{
-                                      padding: '5px 10px',
+                                      padding: isDesktopMode ? '4px 9px' : '4px 6px',
                                       borderRadius: '6px',
                                       backgroundColor: '#2563EB',
                                       color: '#FFFFFF',
                                       fontWeight: '700',
-                                      fontSize: '11.5px',
+                                      fontSize: isDesktopMode ? '11.5px' : '11px',
                                       textDecoration: 'none',
                                       whiteSpace: 'nowrap'
                                     }}
                                   >
-                                    📥 다운
+                                    {isDesktopMode ? '📥 다운' : '다운'}
                                   </a>
                                 </>
                               ) : (
@@ -2978,18 +2990,38 @@ export default function HomePage() {
                                   type="button"
                                   onClick={() => setSelectedSchoolMaterial(item)}
                                   style={{
-                                    padding: '5px 10px',
+                                    padding: isDesktopMode ? '4px 9px' : '4px 6px',
                                     borderRadius: '6px',
                                     backgroundColor: '#1E293B',
                                     border: '1px solid #475569',
                                     color: '#E2E8F0',
                                     fontWeight: '700',
-                                    fontSize: '11.5px',
+                                    fontSize: isDesktopMode ? '11.5px' : '11px',
                                     cursor: 'pointer',
                                     whiteSpace: 'nowrap'
                                   }}
                                 >
-                                  🔍 보기
+                                  보기
+                                </button>
+                              )}
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteSchoolMaterial(item.id)}
+                                  style={{
+                                    padding: '4px 7px',
+                                    borderRadius: '6px',
+                                    border: '1px solid rgba(239,68,68,0.4)',
+                                    backgroundColor: 'rgba(239,68,68,0.14)',
+                                    color: '#F87171',
+                                    fontSize: '11px',
+                                    fontWeight: '700',
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap'
+                                  }}
+                                  title="삭제"
+                                >
+                                  삭제
                                 </button>
                               )}
                             </div>
@@ -4566,15 +4598,17 @@ export default function HomePage() {
                   <span style={{ fontSize: '11px', fontWeight: 'bold', padding: '2px 8px', borderRadius: '4px', backgroundColor: '#1E3A5F', color: '#60A5FA' }}>
                     {selectedSchoolMaterial.subject}
                   </span>
-                  <span style={{
-                    fontSize: '11px', fontWeight: 'bold', padding: '2px 8px', borderRadius: '4px',
-                    backgroundColor: isMathNote ? '#2E1F4F' : '#372813',
-                    color: isMathNote ? '#C4B5FD' : '#FBBF24'
-                  }}>
-                    {selectedSchoolMaterial.category}
-                  </span>
+                  {(selectedSchoolMaterial.category || selectedSchoolMaterial.level) && (
+                    <span style={{
+                      fontSize: '11px', fontWeight: 'bold', padding: '2px 8px', borderRadius: '4px',
+                      backgroundColor: isMathNote || selectedSchoolMaterial.category === '💎 맞춤 정리·변형' ? '#2E1F4F' : '#372813',
+                      color: isMathNote || selectedSchoolMaterial.category === '💎 맞춤 정리·변형' ? '#C4B5FD' : '#FBBF24'
+                    }}>
+                      {selectedSchoolMaterial.category || selectedSchoolMaterial.level}
+                    </span>
+                  )}
                   <span style={{ fontSize: '11px', color: '#94A3B8', padding: '2px 4px' }}>
-                    👤 {selectedSchoolMaterial.studentName} · 📅 {selectedSchoolMaterial.createdAt}
+                    {selectedSchoolMaterial.studentName ? `👤 ${selectedSchoolMaterial.studentName} · ` : ''}📅 {selectedSchoolMaterial.createdAt}
                   </span>
                 </div>
                 <h3 style={{ margin: 0, color: '#FFFFFF', fontSize: isMathNote ? '16px' : '17px', lineHeight: 1.35 }}>
