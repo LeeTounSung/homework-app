@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useHomework } from '../context/HomeworkContext';
 import { analyzeStudentProgress } from '../utils/gemini';
@@ -222,9 +222,36 @@ export default function HomePage() {
     fetchPublicSchoolMaterials();
   }, []);
 
-  const [schoolCategoryFilter, setSchoolCategoryFilter] = useState('전체'); // '전체' | '📄 프린트/유인물' | '📚 부교재' | '✏️ 수행평가' | '📝 기출/예상'
+  const [schoolCategoryFilter, setSchoolCategoryFilter] = useState('전체'); // '전체' | '📄 프린트/유인물' | '📚 부교재' | '💎 맞춤 정리·변형' | '📝 기출/예상'
   const [schoolSubjectFilter, setSchoolSubjectFilter] = useState('전체');
   const [schoolSearch, setSchoolSearch] = useState('');
+  const miniappIframeRef = useRef(null);
+
+  const isMdOrMiniappUrl = (url) => {
+    const u = String(url || '').trim().toLowerCase();
+    return u.includes('miniapp.html') || /\.md(\?.*)?$/.test(u);
+  };
+
+  const isMathNoteMaterial = (item) => {
+    if (!item) return false;
+    if (isMdOrMiniappUrl(item.pdfUrl)) return true;
+    return item.category === '💎 맞춤 정리·변형' && Boolean((item.memo || '').trim());
+  };
+
+  const getSchoolPreviewText = (item) => {
+    const raw = String(item?.memo || '').trim();
+    if (!raw) return '';
+    if (!isMathNoteMaterial(item)) return raw;
+    return raw
+      .replace(/^---[\s\S]*?---\s*/, '')
+      .replace(/```tikz[\s\S]*?```/gi, '[그래프]')
+      .replace(/<details[\s\S]*?<\/details>/gi, '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/[#>*_`~|]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 90);
+  };
   const [mathArchiveItems, setMathArchiveItems] = useState(() => {
     try {
       const raw = localStorage.getItem('homework_app_math_archive_v1');
@@ -428,6 +455,33 @@ export default function HomePage() {
   const [schoolMemo, setSchoolMemo] = useState('');
   const [isSavingSchool, setIsSavingSchool] = useState(false);
   const [selectedSchoolMaterial, setSelectedSchoolMaterial] = useState(null); // 확대/상세 뷰어 모달
+
+  useEffect(() => {
+    if (!selectedSchoolMaterial || !isMathNoteMaterial(selectedSchoolMaterial)) return;
+    const rawUrl = String(selectedSchoolMaterial.pdfUrl || '').trim();
+    if (isMdOrMiniappUrl(rawUrl)) return; // loaded via URL directly
+    const pushDoc = () => {
+      try {
+        miniappIframeRef.current?.contentWindow?.postMessage(
+          {
+            type: 'RENDER_MATH_DOC',
+            title: selectedSchoolMaterial.title || '맞춤 정리 · 변형 학습지',
+            body: selectedSchoolMaterial.memo || ''
+          },
+          '*'
+        );
+      } catch (e) {}
+    };
+    const onMsg = (ev) => {
+      if (ev?.data?.type === 'MINIAPP_READY') pushDoc();
+    };
+    window.addEventListener('message', onMsg);
+    const timer = setTimeout(pushDoc, 350);
+    return () => {
+      window.removeEventListener('message', onMsg);
+      clearTimeout(timer);
+    };
+  }, [selectedSchoolMaterial]);
 
   const saveSchoolMaterialsList = (list) => {
     setSchoolMaterials(list);
@@ -2580,10 +2634,10 @@ export default function HomePage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
               <div>
                 <h2 style={{ color: '#FFD700', fontSize: '18px', margin: '0 0 6px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  🏫 학교 제공 자료실
+                  🏫 학교 자료 · 💎 맞춤 정리·변형
                 </h2>
                 <p style={{ color: '#94A3B8', fontSize: '13px', margin: 0 }}>
-                  학교 수학 선생님이 나눠주신 프린트, 부교재, 수행평가 유인물을 사진으로 등록하세요. 선생님이 분석하여 맞춤 시험 대비에 즉시 반영합니다.
+                  학교 프린트·부교재와 학생별 단원 핵심정리·고난도·복습 변형 맞춤 자료를 수식·그래프 뷰어로 바로 열람할 수 있습니다.
                 </p>
               </div>
 
@@ -2685,8 +2739,9 @@ export default function HomePage() {
                   {/* 2단: 구분 필터 */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '14px', flexWrap: 'wrap' }}>
                     <span style={{ fontSize: '12px', color: '#64748B', marginRight: '2px' }}>구분:</span>
-                    {['전체', '📄 프린트/유인물', '📚 부교재', '✏️ 수행평가', '📝 기출/예상'].map(cat => {
+                    {['전체', '📄 프린트/유인물', '📚 부교재', '💎 맞춤 정리·변형', '📝 기출/예상'].map(cat => {
                       const isSelected = schoolCategoryFilter === cat;
+                      const isCustomCat = cat === '💎 맞춤 정리·변형';
                       return (
                         <button
                           key={cat}
@@ -2695,9 +2750,15 @@ export default function HomePage() {
                           style={{
                             padding: '5px 11px',
                             borderRadius: '8px',
-                            border: isSelected ? '1.5px solid #FFD700' : '1px solid #2D3548',
-                            backgroundColor: isSelected ? '#2E2814' : '#151B28',
-                            color: isSelected ? '#FFD700' : '#94A3B8',
+                            border: isSelected
+                              ? (isCustomCat ? '1.5px solid #A78BFA' : '1.5px solid #FFD700')
+                              : (isCustomCat ? '1px solid rgba(139,92,246,0.45)' : '1px solid #2D3548'),
+                            backgroundColor: isSelected
+                              ? (isCustomCat ? '#2E1F4F' : '#2E2814')
+                              : '#151B28',
+                            color: isSelected
+                              ? (isCustomCat ? '#DDD6FE' : '#FFD700')
+                              : (isCustomCat ? '#C4B5FD' : '#94A3B8'),
                             fontWeight: 'bold',
                             fontSize: '12px',
                             cursor: 'pointer',
@@ -2720,20 +2781,33 @@ export default function HomePage() {
                       border: '1.5px dashed #334155',
                       marginTop: '8px'
                     }}>
-                      <div style={{ fontSize: '34px', marginBottom: '10px' }}>🏫</div>
+                      <div style={{ fontSize: '34px', marginBottom: '10px' }}>
+                        {schoolCategoryFilter === '💎 맞춤 정리·변형' ? '💎' : '🏫'}
+                      </div>
                       <h3 style={{ color: '#E5E7EB', fontSize: '15px', margin: '0 0 6px 0' }}>
-                        조건에 맞는 학교 자료가 없습니다
+                        {schoolCategoryFilter === '💎 맞춤 정리·변형'
+                          ? '등록된 맞춤 정리·변형 자료가 없습니다'
+                          : '조건에 맞는 학교 자료가 없습니다'}
                       </h3>
                       <p style={{ color: '#9CA3AF', fontSize: '12.5px', margin: '0 0 16px 0' }}>
-                        학교 수학 선생님이 나눠주신 프린트나 수행평가 유인물을 등록해 보세요!
+                        {schoolCategoryFilter === '💎 맞춤 정리·변형'
+                          ? '단원 핵심 정리와 소수 정예 고난도·복습 변형 문제를 등록하면 수식·TikZ 뷰어로 바로 열람할 수 있습니다!'
+                          : '학교 프린트·부교재 또는 맞춤 정리·변형 자료를 등록해 보세요!'}
                       </p>
                       <button
                         type="button"
-                        onClick={() => setIsSchoolModalOpen(true)}
+                        onClick={() => {
+                          setSchoolTitle('');
+                          setSchoolSubject('공통수학1');
+                          setSchoolCategory(schoolCategoryFilter !== '전체' ? schoolCategoryFilter : '📄 프린트/유인물');
+                          setSchoolImage(null);
+                          setSchoolMemo('');
+                          setIsSchoolModalOpen(true);
+                        }}
                         style={{
                           padding: '8px 18px',
                           borderRadius: '10px',
-                          backgroundColor: '#D97706',
+                          backgroundColor: schoolCategoryFilter === '💎 맞춤 정리·변형' ? '#6D28D9' : '#D97706',
                           color: '#fff',
                           border: 'none',
                           fontWeight: 'bold',
@@ -2741,7 +2815,7 @@ export default function HomePage() {
                           cursor: 'pointer'
                         }}
                       >
-                        ➕ 학교 자료 올리기
+                        {schoolCategoryFilter === '💎 맞춤 정리·변형' ? '➕ 맞춤 정리·변형 등록' : '➕ 학교 자료 올리기'}
                       </button>
                     </div>
                   ) : (
@@ -2772,7 +2846,9 @@ export default function HomePage() {
 
                       {/* 1줄 리스트 행 */}
                       {visibleSchoolRows.map((item, idx) => {
-                        const { viewHref: pdfHref, downloadHref: pdfDownloadHref, isDrive: isSchoolDrive } = resolveArchiveDriveLinks(item.pdfUrl);
+                        const isMathNote = isMathNoteMaterial(item);
+                        const { viewHref: pdfHref, downloadHref: pdfDownloadHref, isDrive: isSchoolDrive } = resolveArchiveDriveLinks(isMathNote ? '' : item.pdfUrl);
+                        const previewText = getSchoolPreviewText(item);
                         return (
                           <div
                             key={item.id || idx}
@@ -2790,7 +2866,7 @@ export default function HomePage() {
                           >
                             {/* 과목 · 학생 */}
                             <div style={{ minWidth: 0 }}>
-                              <div style={{ fontSize: '12.5px', fontWeight: '700', color: '#60A5FA', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              <div style={{ fontSize: '12.5px', fontWeight: '700', color: isMathNote ? '#A78BFA' : '#60A5FA', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {item.subject || '수학'}
                               </div>
                               <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -2803,9 +2879,9 @@ export default function HomePage() {
                               <div style={{ fontSize: '13.5px', fontWeight: '700', color: '#F1F5F9', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {item.title}
                               </div>
-                              {item.memo && (
+                              {previewText && (
                                 <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                  {item.memo}
+                                  {previewText}
                                 </div>
                               )}
                             </div>
@@ -2819,9 +2895,9 @@ export default function HomePage() {
                                   fontWeight: '700',
                                   padding: '3px 9px',
                                   borderRadius: '999px',
-                                  backgroundColor: 'rgba(245,158,11,0.14)',
-                                  color: '#FBBF24',
-                                  border: '1px solid rgba(245,158,11,0.35)',
+                                  backgroundColor: isMathNote ? 'rgba(139,92,246,0.18)' : 'rgba(245,158,11,0.14)',
+                                  color: isMathNote ? '#C4B5FD' : '#FBBF24',
+                                  border: isMathNote ? '1px solid rgba(167,139,250,0.45)' : '1px solid rgba(245,158,11,0.35)',
                                   whiteSpace: 'nowrap'
                                 }}>
                                   {(item.category || '자료').replace(/^[^\w가-힣]+\s*/, '')}
@@ -2831,7 +2907,26 @@ export default function HomePage() {
 
                             {/* 열람 / 다운로드 */}
                             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
-                              {pdfHref ? (
+                              {isMathNote ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedSchoolMaterial(item)}
+                                  style={{
+                                    padding: '6px 11px',
+                                    borderRadius: '7px',
+                                    background: 'linear-gradient(135deg, #4F46E5 0%, #7C3AED 100%)',
+                                    border: '1px solid rgba(196,181,253,0.45)',
+                                    color: '#FFFFFF',
+                                    fontWeight: '700',
+                                    fontSize: '11.5px',
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap',
+                                    boxShadow: '0 2px 8px rgba(79,70,229,0.35)'
+                                  }}
+                                >
+                                  📐 학습지 보기
+                                </button>
+                              ) : pdfHref ? (
                                 <>
                                   <a
                                     href={pdfHref}
@@ -4219,7 +4314,7 @@ export default function HomePage() {
             </div>
 
             <p style={{ color: '#94A3B8', fontSize: '13px', margin: '0 0 18px 0', lineHeight: 1.4 }}>
-              학교 수학 선생님이 나눠주신 프린트, 부교재, 수행평가 유인물을 등록하세요.
+              학교 프린트·부교재 또는 단원 핵심 정리·고난도 변형 학습지(Markdown · LaTeX · TikZ 지원)를 등록하세요.
             </p>
 
             <form onSubmit={handleAddSchoolMaterial}>
@@ -4298,6 +4393,7 @@ export default function HomePage() {
                     <option value="확률과통계">확률과통계</option>
                     <option value="미적분">미적분</option>
                     <option value="기하">기하</option>
+                    <option value="대학미적분">대학미적분</option>
                   </select>
                 </div>
 
@@ -4315,7 +4411,7 @@ export default function HomePage() {
                   >
                     <option value="📄 프린트/유인물">📄 프린트/유인물</option>
                     <option value="📚 부교재">📚 부교재</option>
-                    <option value="✏️ 수행평가">✏️ 수행평가</option>
+                    <option value="💎 맞춤 정리·변형">💎 맞춤 정리·변형</option>
                     <option value="📝 기출/예상">📝 기출/예상</option>
                     <option value="📌 기타">📌 기타</option>
                   </select>
@@ -4364,20 +4460,26 @@ export default function HomePage() {
                 )}
               </div>
 
-              {/* Memo */}
+              {/* Memo / Math Markdown Body */}
               <div style={{ marginBottom: '20px' }}>
-                <label style={{ display: 'block', color: '#E5E7EB', fontSize: '13px', fontWeight: 'bold', marginBottom: '6px' }}>
-                  메모 / 선생님 강조 사항
+                <label style={{ display: 'block', color: schoolCategory === '💎 맞춤 정리·변형' ? '#C4B5FD' : '#E5E7EB', fontSize: '13px', fontWeight: 'bold', marginBottom: '6px' }}>
+                  {schoolCategory === '💎 맞춤 정리·변형'
+                    ? '📐 맞춤 정리 · 문제 본문 (Markdown · LaTeX $...$ · TikZ · <details> 정답 지원)'
+                    : '메모 / 선생님 강조 사항'}
                 </label>
                 <textarea
                   value={schoolMemo}
                   onChange={(e) => setSchoolMemo(e.target.value)}
-                  placeholder="예: 학교 선생님이 7번, 12번 시험에 숫자만 바꿔 낸다고 꼭 복습하라고 하셨어요!"
-                  rows="3"
+                  placeholder={schoolCategory === '💎 맞춤 정리·변형'
+                    ? '## 📖 핵심 정리\n- $f\'(c)=\\frac{f(b)-f(a)}{b-a}$\n\n## 문제 1.\n...\n\n<details><summary>💡 정답 확인하기</summary><div class="solution-inner">1번: ...</div></details>'
+                    : '예: 학교 선생님이 7번, 12번 시험에 숫자만 바꿔 낸다고 꼭 복습하라고 하셨어요!'}
+                  rows={schoolCategory === '💎 맞춤 정리·변형' ? 10 : 3}
                   style={{
-                    width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #374151',
+                    width: '100%', padding: '10px 12px', borderRadius: '8px',
+                    border: schoolCategory === '💎 맞춤 정리·변형' ? '1px solid rgba(167,139,250,0.5)' : '1px solid #374151',
                     backgroundColor: '#111319', color: '#FFFFFF', fontSize: '13px', boxSizing: 'border-box',
-                    resize: 'vertical'
+                    resize: 'vertical',
+                    fontFamily: schoolCategory === '💎 맞춤 정리·변형' ? 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' : 'inherit'
                   }}
                 />
               </div>
@@ -4411,48 +4513,100 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* School Material Detail & Zoom Viewer Modal (학교 자료 상세 확대 뷰어 모달) */}
-      {selectedSchoolMaterial && (
+      {/* School Material Detail & Zoom Viewer Modal (학교 자료 / 💎 맞춤 정리·변형 미니앱 뷰어 모달) */}
+      {selectedSchoolMaterial && (() => {
+        const isMathNote = isMathNoteMaterial(selectedSchoolMaterial);
+        const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '') + '/';
+        let miniappSrc = `${base}miniapp.html?embed=1`;
+        if (isMathNote && isMdOrMiniappUrl(selectedSchoolMaterial.pdfUrl)) {
+          const rawUrl = String(selectedSchoolMaterial.pdfUrl || '').trim();
+          if (rawUrl.includes('miniapp.html')) {
+            miniappSrc = rawUrl.startsWith('http') ? rawUrl : `${base}${rawUrl.replace(/^\/+/, '')}`;
+          } else {
+            const mdHref = rawUrl.startsWith('http') ? rawUrl : `${base}${rawUrl.replace(/^\/+/, '')}`;
+            miniappSrc = `${base}miniapp.html?embed=1&t=${encodeURIComponent(selectedSchoolMaterial.title || '')}&src=${encodeURIComponent(mdHref)}`;
+          }
+        }
+        return (
         <div className="modal-overlay" style={{
           position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          backgroundColor: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 1000, padding: '16px'
+          backgroundColor: 'rgba(0,0,0,0.88)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+          zIndex: 1000, padding: isMathNote ? '10px' : '16px'
         }}>
           <div className="modal-content" style={{
-            backgroundColor: '#1E222D', border: '1.5px solid #F59E0B', borderRadius: '16px',
-            maxWidth: selectedSchoolMaterial.pdfUrl ? '780px' : '560px', width: '100%', padding: '24px', maxHeight: '92vh', overflowY: 'auto',
+            backgroundColor: '#1E222D',
+            border: isMathNote ? '1.5px solid #8B5CF6' : '1.5px solid #F59E0B',
+            borderRadius: '16px',
+            maxWidth: isMathNote ? '900px' : (selectedSchoolMaterial.pdfUrl ? '780px' : '560px'),
+            width: '100%',
+            padding: isMathNote ? '14px' : '24px',
+            maxHeight: '94vh',
+            overflowY: 'auto',
             boxShadow: '0 12px 35px rgba(0,0,0,0.7)'
           }}>
             {/* Header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: isMathNote ? '10px' : '14px' }}>
               <div>
-                <div style={{ display: 'flex', gap: '6px', marginBottom: '6px' }}>
+                <div style={{ display: 'flex', gap: '6px', marginBottom: '6px', flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '11px', fontWeight: 'bold', padding: '2px 8px', borderRadius: '4px', backgroundColor: '#1E3A5F', color: '#60A5FA' }}>
                     {selectedSchoolMaterial.subject}
                   </span>
-                  <span style={{ fontSize: '11px', fontWeight: 'bold', padding: '2px 8px', borderRadius: '4px', backgroundColor: '#372813', color: '#FBBF24' }}>
+                  <span style={{
+                    fontSize: '11px', fontWeight: 'bold', padding: '2px 8px', borderRadius: '4px',
+                    backgroundColor: isMathNote ? '#2E1F4F' : '#372813',
+                    color: isMathNote ? '#C4B5FD' : '#FBBF24'
+                  }}>
                     {selectedSchoolMaterial.category}
                   </span>
+                  <span style={{ fontSize: '11px', color: '#94A3B8', padding: '2px 4px' }}>
+                    👤 {selectedSchoolMaterial.studentName} · 📅 {selectedSchoolMaterial.createdAt}
+                  </span>
                 </div>
-                <h3 style={{ margin: 0, color: '#FFFFFF', fontSize: '17px', lineHeight: 1.35 }}>
+                <h3 style={{ margin: 0, color: '#FFFFFF', fontSize: isMathNote ? '16px' : '17px', lineHeight: 1.35 }}>
                   {selectedSchoolMaterial.title}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedSchoolMaterial(null)}
-                style={{ background: 'none', border: 'none', color: '#9CA3AF', fontSize: '22px', cursor: 'pointer' }}
+                style={{ background: 'none', border: 'none', color: '#9CA3AF', fontSize: '22px', cursor: 'pointer', padding: '0 4px' }}
               >
                 ✕
               </button>
             </div>
 
-            {/* Meta info */}
-            <div style={{ fontSize: '12px', color: '#9CA3AF', marginBottom: '16px', display: 'flex', gap: '12px' }}>
-              <span>👤 작성: {selectedSchoolMaterial.studentName}</span>
-              <span>📅 {selectedSchoolMaterial.createdAt}</span>
-            </div>
-
+            {isMathNote ? (
+              <div style={{
+                backgroundColor: '#F0F4FA',
+                borderRadius: '12px',
+                overflow: 'hidden',
+                border: '1px solid rgba(139,92,246,0.4)',
+                height: '76vh',
+                marginBottom: '12px'
+              }}>
+                <iframe
+                  ref={miniappIframeRef}
+                  src={miniappSrc}
+                  title={selectedSchoolMaterial.title}
+                  onLoad={() => {
+                    if (!isMdOrMiniappUrl(selectedSchoolMaterial.pdfUrl)) {
+                      try {
+                        miniappIframeRef.current?.contentWindow?.postMessage(
+                          {
+                            type: 'RENDER_MATH_DOC',
+                            title: selectedSchoolMaterial.title || '맞춤 정리 · 변형 학습지',
+                            body: selectedSchoolMaterial.memo || ''
+                          },
+                          '*'
+                        );
+                      } catch (e) {}
+                    }
+                  }}
+                  style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
+                />
+              </div>
+            ) : (
+              <>
             {/* Image viewer */}
             {selectedSchoolMaterial.imageUrl && (
               <div style={{ marginBottom: '18px', backgroundColor: '#111319', borderRadius: '10px', overflow: 'hidden', border: '1px solid #374151' }}>
@@ -4469,7 +4623,6 @@ export default function HomePage() {
               const rawPdf = (selectedSchoolMaterial.pdfUrl || '').trim();
               let pdfSrc = rawPdf;
               if (!pdfSrc.startsWith('http://') && !pdfSrc.startsWith('https://')) {
-                const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '') + '/';
                 pdfSrc = `${base}${pdfSrc.replace(/^\/+/, '')}`;
               }
               return (
@@ -4554,19 +4707,23 @@ export default function HomePage() {
                 </p>
               </div>
             )}
+              </>
+            )}
 
             {/* Footer Buttons */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <button
-                type="button"
-                onClick={() => handleDeleteSchoolMaterial(selectedSchoolMaterial.id)}
-                style={{
-                  padding: '9px 14px', borderRadius: '8px', border: '1px solid #E53935',
-                  backgroundColor: 'transparent', color: '#EF9A9A', fontSize: '12.5px', cursor: 'pointer'
-                }}
-              >
-                🗑️ 자료 삭제
-              </button>
+              {(isAdmin || !isMathNote) ? (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteSchoolMaterial(selectedSchoolMaterial.id)}
+                  style={{
+                    padding: '9px 14px', borderRadius: '8px', border: '1px solid #E53935',
+                    backgroundColor: 'transparent', color: '#EF9A9A', fontSize: '12.5px', cursor: 'pointer'
+                  }}
+                >
+                  🗑️ 자료 삭제
+                </button>
+              ) : <span />}
 
               <button
                 type="button"
@@ -4582,7 +4739,8 @@ export default function HomePage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
     </div>
   );

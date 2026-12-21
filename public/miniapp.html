@@ -365,6 +365,12 @@
       return arr;
     }
 
+    function stripYamlFrontmatter(md) {
+      if (!md || !md.startsWith("---")) return md || "";
+      const m = md.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/);
+      return m ? md.slice(m[0].length).trim() : md;
+    }
+
     function decodePayloadFromUrl() {
       const hash = window.location.hash.startsWith("#") ? window.location.hash.slice(1) : "";
       const hashParams = new URLSearchParams(hash);
@@ -373,6 +379,13 @@
       const d = hashParams.get("d") || queryParams.get("d");
       const t = hashParams.get("t") || queryParams.get("t");
       const raw = hashParams.get("md") || queryParams.get("md");
+      const src = queryParams.get("src") || hashParams.get("src");
+      const embed = queryParams.get("embed") === "1" || hashParams.get("embed") === "1";
+
+      if (embed) {
+        const hwBtn = document.querySelector('a.btn[href*="homework-app"]');
+        if (hwBtn) hwBtn.style.display = "none";
+      }
 
       if (d) {
         try {
@@ -382,16 +395,18 @@
             const obj = JSON.parse(inflated);
             return {
               title: obj.title || t || "수학 문제 · 풀이 뷰어",
-              body: obj.body || obj.md || inflated,
+              body: stripYamlFrontmatter(obj.body || obj.md || inflated),
             };
           } catch {
-            return { title: t || "수학 문제 · 풀이 뷰어", body: inflated };
+            return { title: t || "수학 문제 · 풀이 뷰어", body: stripYamlFrontmatter(inflated) };
           }
         } catch (err) {
           return { title: "디코딩 오류", body: "데이터 복원 오류: " + err.message };
         }
       }
-      if (raw) return { title: t || "수학 문제 · 풀이 뷰어", body: raw };
+      if (raw) return { title: t || "수학 문제 · 풀이 뷰어", body: stripYamlFrontmatter(raw) };
+      if (src) return { title: t || "맞춤 정리 · 변형 학습지", src, embed };
+      if (embed) return { title: t || "맞춤 정리 · 변형 학습지", waitPostMessage: true, embed };
       return null;
     }
 
@@ -504,9 +519,35 @@ $$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$
 </details>
 `;
 
-    window.addEventListener("DOMContentLoaded", () => {
+    // Allow parent homework-app modal iframe to push Markdown/LaTeX/TikZ content directly (no URL length limit)
+    window.addEventListener("message", (event) => {
+      const data = event && event.data;
+      if (!data || data.type !== "RENDER_MATH_DOC") return;
+      if (data.title) {
+        document.getElementById("doc-title").textContent = data.title;
+      }
+      renderMathDocument(stripYamlFrontmatter(data.body || ""));
+    });
+
+    window.addEventListener("DOMContentLoaded", async () => {
       const payload = decodePayloadFromUrl();
-      if (payload) {
+      if (payload && payload.src) {
+        document.getElementById("doc-title").textContent = payload.title;
+        try {
+          const res = await fetch(payload.src + (payload.src.includes("?") ? "&" : "?") + "t=" + Date.now());
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const text = await res.text();
+          renderMathDocument(stripYamlFrontmatter(text));
+        } catch (err) {
+          renderMathDocument("자료를 불러오지 못했습니다: " + err.message);
+        }
+      } else if (payload && payload.waitPostMessage) {
+        document.getElementById("doc-title").textContent = payload.title;
+        document.getElementById("content").innerHTML = '<p style="color:var(--hint);text-align:center;padding:24px 0;">자료를 불러오는 중...</p>';
+        try {
+          window.parent.postMessage({ type: "MINIAPP_READY" }, "*");
+        } catch (e) {}
+      } else if (payload) {
         document.getElementById("doc-title").textContent = payload.title;
         renderMathDocument(payload.body);
       } else {
