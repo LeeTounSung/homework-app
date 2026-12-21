@@ -234,7 +234,10 @@ export default function HomePage() {
 
   const isMathNoteMaterial = (item) => {
     if (!item) return false;
-    if (isMdOrMiniappUrl(item.pdfUrl)) return true;
+    const rawPdf = String(item.pdfUrl || '').trim();
+    if (rawPdf) {
+      return isMdOrMiniappUrl(rawPdf);
+    }
     return item.category === '💎 맞춤 정리·변형' && Boolean((item.memo || '').trim());
   };
 
@@ -2851,6 +2854,7 @@ export default function HomePage() {
                       {/* 1줄 리스트 행 */}
                       {visibleSchoolRows.map((item, idx) => {
                         const isMathNote = isMathNoteMaterial(item);
+                        const isCustomCat = item.category === '💎 맞춤 정리·변형';
                         const { viewHref: pdfHref, downloadHref: pdfDownloadHref, isDrive: isSchoolDrive } = resolveArchiveDriveLinks(isMathNote ? '' : item.pdfUrl);
                         const previewText = getSchoolPreviewText(item);
                         return (
@@ -2870,7 +2874,7 @@ export default function HomePage() {
                           >
                             {/* 과목 · 학생 */}
                             <div style={{ minWidth: 0 }}>
-                              <div style={{ fontSize: '12.5px', fontWeight: '700', color: isMathNote ? '#A78BFA' : '#60A5FA', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              <div style={{ fontSize: '12.5px', fontWeight: '700', color: isCustomCat ? '#A78BFA' : '#60A5FA', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {item.subject || '수학'}
                               </div>
                               <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -2899,9 +2903,9 @@ export default function HomePage() {
                                   fontWeight: '700',
                                   padding: '3px 9px',
                                   borderRadius: '999px',
-                                  backgroundColor: isMathNote ? 'rgba(139,92,246,0.18)' : 'rgba(245,158,11,0.14)',
-                                  color: isMathNote ? '#C4B5FD' : '#FBBF24',
-                                  border: isMathNote ? '1px solid rgba(167,139,250,0.45)' : '1px solid rgba(245,158,11,0.35)',
+                                  backgroundColor: isCustomCat ? 'rgba(139,92,246,0.18)' : 'rgba(245,158,11,0.14)',
+                                  color: isCustomCat ? '#C4B5FD' : '#FBBF24',
+                                  border: isCustomCat ? '1px solid rgba(167,139,250,0.45)' : '1px solid rgba(245,158,11,0.35)',
                                   whiteSpace: 'nowrap'
                                 }}>
                                   {(item.category || '자료').replace(/^[^\w가-힣]+\s*/, '')}
@@ -4710,7 +4714,7 @@ export default function HomePage() {
 
             {/* Footer Buttons */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              {(isAdmin || !isMathNote) ? (
+              {(isAdmin || selectedSchoolMaterial.category !== '💎 맞춤 정리·변형') ? (
                 <button
                   type="button"
                   onClick={() => handleDeleteSchoolMaterial(selectedSchoolMaterial.id)}
