@@ -1595,13 +1595,195 @@ export const HomeworkProvider = ({ children }) => {
     });
   };
 
+  const addSelfStudyProblemsBatch = (studentName, items = [], meta = {}) => {
+    const validRaw = Array.isArray(items) ? items : [];
+    if (!studentName || validRaw.length === 0) return { savedCount: 0, correctCount: 0, incorrectCount: 0 };
+
+    const normSlug = (s) =>
+      String(s || '')
+        .trim()
+        .replace(/\s+/g, '_')
+        .replace(/[^\w가-힣-]/g, '')
+        .slice(0, 24) || 'etc';
+
+    const compareProblemNum = (a, b) => {
+      const pa = String(a).split('-').map(v => parseInt(v, 10));
+      const pb = String(b).split('-').map(v => parseInt(v, 10));
+      if (Number.isFinite(pa[0]) && Number.isFinite(pb[0]) && pa[0] !== pb[0]) return pa[0] - pb[0];
+      if (pa.length > 1 || pb.length > 1) {
+        const a2 = Number.isFinite(pa[1]) ? pa[1] : 0;
+        const b2 = Number.isFinite(pb[1]) ? pb[1] : 0;
+        if (a2 !== b2) return a2 - b2;
+      }
+      return String(a).localeCompare(String(b), 'ko', { numeric: true });
+    };
+
+    const nowIso = new Date().toISOString();
+    let savedCount = 0;
+    let correctCount = 0;
+    let incorrectCount = 0;
+
+    const prepared = [];
+    for (const rawItem of validRaw) {
+      if (!rawItem) continue;
+      const st = rawItem.status === 'correct' ? 'correct' : rawItem.status === 'incorrect' ? 'incorrect' : null;
+      if (!st) continue;
+      const workbook = String(rawItem.workbook ?? meta.workbook ?? '자율학습').trim() || '자율학습';
+      const subject = String(rawItem.subject ?? meta.subject ?? '').trim();
+      const chapter = String(rawItem.chapter ?? meta.chapter ?? '').trim();
+      const sourceMode = String(rawItem.sourceMode ?? meta.sourceMode ?? 'range_input').trim();
+      const rawNumStr = String(rawItem.customDisplayNumber ?? rawItem.problemNumber ?? '').trim().replace(/번$/g, '');
+      if (!rawNumStr) continue;
+      const parsedNum = /^\d+$/.test(rawNumStr) ? parseInt(rawNumStr, 10) : rawNumStr;
+      const grpId = `ss_${normSlug(subject)}_${normSlug(workbook)}_${normSlug(chapter || 'all')}`;
+      const grpLabel = [subject, workbook, chapter].filter(Boolean).join(' · ') || '자율학습 문제집';
+      prepared.push({
+        grpId,
+        grpLabel,
+        parsedNum,
+        displayNum: rawNumStr,
+        workbook,
+        subject,
+        chapter,
+        status: st,
+        sourceMode
+      });
+      savedCount += 1;
+      if (st === 'correct') correctCount += 1;
+      else incorrectCount += 1;
+    }
+
+    if (prepared.length === 0) return { savedCount: 0, correctCount: 0, incorrectCount: 0 };
+
+    updateStateAndSave(prevData => {
+      const newData = (prevData || []).map(sec => ({
+        ...sec,
+        homeworks: [...(sec.homeworks || [])]
+      }));
+      if (newData.length === 0) {
+        newData.push({ date: '상시 자율학습', homeworks: [] });
+      }
+
+      let foundSecIdx = -1;
+      let foundHwIdx = -1;
+      for (let sIdx = 0; sIdx < newData.length; sIdx++) {
+        const hIdx = (newData[sIdx].homeworks || []).findIndex(
+          h => (h.isSelfStudy || h.title === '[자율학습] 숙제 외 문제 보관') && h.studentName === studentName
+        );
+        if (hIdx >= 0) {
+          foundSecIdx = sIdx;
+          foundHwIdx = hIdx;
+          break;
+        }
+      }
+
+      const baseHw =
+        foundHwIdx >= 0
+          ? newData[foundSecIdx].homeworks[foundHwIdx]
+          : {
+              id: Date.now(),
+              teacherName: 'mathkorea',
+              studentName,
+              title: '[자율학습] 숙제 외 문제 보관',
+              description: '학생이 스스로 공부하면서 수집한 문제 보관소',
+              tag: '자율학습',
+              isSelfStudy: true,
+              statusType: 'none',
+              statusValue: null,
+              problemGroups: [],
+              submittedProblems: [],
+              evaluation: null
+            };
+
+      const groupMap = new Map();
+      const updatedGroups = (baseHw.problemGroups || []).map(g => {
+        const cloned = { ...g, problems: [...(g.problems || [])] };
+        groupMap.set(cloned.groupId, cloned);
+        return cloned;
+      });
+
+      const subIndexMap = new Map();
+      const updatedSubmitted = [...(baseHw.submittedProblems || [])];
+      updatedSubmitted.forEach((p, idx) => {
+        subIndexMap.set(`${p.groupId}::${String(p.problemNumber)}`, idx);
+      });
+
+      for (const entry of prepared) {
+        let grp = groupMap.get(entry.grpId);
+        if (!grp) {
+          grp = { groupId: entry.grpId, label: entry.grpLabel, problems: [] };
+          groupMap.set(entry.grpId, grp);
+          updatedGroups.push(grp);
+        }
+        const existsInGroup = grp.problems.some(n => String(n) === String(entry.parsedNum));
+        if (!existsInGroup) {
+          grp.problems.push(entry.parsedNum);
+        }
+
+        const key = `${entry.grpId}::${String(entry.parsedNum)}`;
+        const prevIdx = subIndexMap.get(key);
+        const prevItem = prevIdx !== undefined ? updatedSubmitted[prevIdx] : null;
+        const hadIncorrect = Boolean(prevItem?.hasBeenIncorrect || prevItem?.status === 'incorrect');
+
+        // 용량 보호: 일괄 수집 항목은 base64 imageUrl을 절대 저장하지 않음
+        const nextItem = {
+          ...(prevItem || {}),
+          groupId: entry.grpId,
+          problemNumber: entry.parsedNum,
+          customDisplayNumber: entry.displayNum,
+          workbook: entry.workbook,
+          subject: entry.subject,
+          chapter: entry.chapter,
+          imageUrl: prevItem?.imageUrl || null,
+          memo: prevItem?.memo || '',
+          isBookmarked: entry.status === 'incorrect',
+          isSelfStudy: true,
+          status: entry.status,
+          hasBeenIncorrect: hadIncorrect,
+          attempts: prevItem ? (prevItem.attempts || 1) + 1 : 1,
+          sourceMode: entry.sourceMode,
+          gradedAt: nowIso,
+          createdAt: prevItem?.createdAt || nowIso
+        };
+
+        if (prevIdx !== undefined) {
+          updatedSubmitted[prevIdx] = nextItem;
+        } else {
+          subIndexMap.set(key, updatedSubmitted.length);
+          updatedSubmitted.push(nextItem);
+        }
+      }
+
+      updatedGroups.forEach(g => {
+        g.problems.sort(compareProblemNum);
+      });
+
+      const nextHw = {
+        ...baseHw,
+        isSelfStudy: true,
+        problemGroups: updatedGroups,
+        submittedProblems: updatedSubmitted
+      };
+
+      if (foundHwIdx >= 0) {
+        newData[foundSecIdx].homeworks[foundHwIdx] = nextHw;
+      } else {
+        newData[0].homeworks = [nextHw, ...(newData[0].homeworks || [])];
+      }
+
+      return newData;
+    });
+
+    return { savedCount, correctCount, incorrectCount };
+  };
+
   const deleteSelfStudyProblem = (hwId, groupId, problemNumber) => {
     updateStateAndSave(prevData => prevData.map(section => ({
       ...section,
       homeworks: (section.homeworks || []).map(hw => {
         if (hw.id === parseInt(hwId)) {
           const newSubmitted = (hw.submittedProblems || []).filter(
-            p => !(p.groupId === groupId && p.problemNumber === parseInt(problemNumber))
+            p => !(p.groupId === groupId && String(p.problemNumber) === String(problemNumber))
           );
           return {
             ...hw,
@@ -1619,7 +1801,7 @@ export const HomeworkProvider = ({ children }) => {
       homeworks: (section.homeworks || []).map(hw => {
         if (hw.id === parseInt(hwId)) {
           const newSubmitted = (hw.submittedProblems || []).map(p => {
-            if (p.groupId === groupId && p.problemNumber === parseInt(problemNumber)) {
+            if (p.groupId === groupId && String(p.problemNumber) === String(problemNumber)) {
               return { ...p, ...updates };
             }
             return p;
@@ -1659,6 +1841,7 @@ export const HomeworkProvider = ({ children }) => {
       deleteHomework,
       evaluateHomework,
       addSelfStudyProblem,
+      addSelfStudyProblemsBatch,
       deleteSelfStudyProblem,
       updateSelfStudyProblem,
       geminiApiKey,

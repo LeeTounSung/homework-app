@@ -104,6 +104,127 @@ export const callGasOcrProxy = async (prompt, imageInput = null, mimeType = 'ima
   return String(data.content || '');
 };
 
+const normalizeScannedQno = (raw) => {
+  const s = String(raw ?? '').trim().replace(/\s+/g, '').replace(/번$/g, '');
+  if (!s) return null;
+  const hyphen = s.match(/^(\d+)-(\d+)$/);
+  if (hyphen) {
+    const a = String(parseInt(hyphen[1], 10));
+    const bRaw = hyphen[2];
+    const bNum = parseInt(bRaw, 10);
+    if (!Number.isFinite(parseInt(a, 10)) || !Number.isFinite(bNum)) return null;
+    const bPadded = bRaw.length >= 3 ? String(bNum).padStart(3, '0') : String(bNum);
+    return `${a}-${bPadded}`;
+  }
+  const pure = s.match(/^0*(\d+)$/);
+  if (pure) {
+    const n = parseInt(pure[1], 10);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return String(n);
+  }
+  return null;
+};
+
+const compareNaturalQno = (a, b) => {
+  const sa = String(a);
+  const sb = String(b);
+  const pa = sa.split('-').map(v => parseInt(v, 10));
+  const pb = sb.split('-').map(v => parseInt(v, 10));
+  if (Number.isFinite(pa[0]) && Number.isFinite(pb[0]) && pa[0] !== pb[0]) {
+    return pa[0] - pb[0];
+  }
+  if (pa.length > 1 || pb.length > 1) {
+    const a2 = Number.isFinite(pa[1]) ? pa[1] : 0;
+    const b2 = Number.isFinite(pb[1]) ? pb[1] : 0;
+    if (a2 !== b2) return a2 - b2;
+  }
+  return sa.localeCompare(sb, 'ko', { numeric: true });
+};
+
+const parseGradedJsonResponse = (rawText) => {
+  let cleaned = String(rawText || '').trim();
+  cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  let parsed = null;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    const arrMatch = cleaned.match(/\[[\s\S]*\]/);
+    if (arrMatch) {
+      parsed = JSON.parse(arrMatch[0]);
+    }
+  }
+  if (parsed && !Array.isArray(parsed) && Array.isArray(parsed.items)) {
+    parsed = parsed.items;
+  }
+  return Array.isArray(parsed) ? parsed : [];
+};
+
+export const scanGradedWorkbookPages = async (
+  pageDataUrls = [],
+  { workbook = '', subject = '', onProgress = null } = {}
+) => {
+  const pages = Array.isArray(pageDataUrls) ? pageDataUrls.slice(0, 10) : [];
+  const merged = new Map();
+  const pageStats = [];
+
+  for (let i = 0; i < pages.length; i++) {
+    if (typeof onProgress === 'function') {
+      onProgress({ current: i + 1, total: pages.length, status: 'scanning' });
+    }
+    const pageUrl = pages[i];
+    const contextParts = [];
+    if (workbook) contextParts.push(`교재: ${workbook}`);
+    if (subject) contextParts.push(`과목: ${subject}`);
+    const contextLine = contextParts.length > 0 ? `[${contextParts.join(' / ')}]\n` : '';
+    const prompt = `${contextLine}이 사진은 이미 채점이 완료된 수학 문제집 페이지입니다.
+인쇄된 각 문제 번호와 그 번호 주변의 채점 표시만 읽어서 맞음/틀림을 판별하세요.
+
+판독 규칙:
+1. 문제 번호 정규화: 앞자리 0을 제거한 숫자 문자열(예: "0173" -> "173", "173번" -> "173"). 단, "2-072" 같은 하이픈 번호는 "2-072" 그대로 유지.
+2. 맞음("correct"): 번호 위/주변에 동그라미(○, O), 체크(✓, V) 표시가 있는 경우.
+3. 틀림("incorrect"): 사선(/, ＼), 가위표(×, X), 세모(△), 별표(☆, ★), 빗금 표시가 있는 경우.
+4. 채점 표시가 전혀 없는 미풀이 문제는 출력하지 마세요.
+5. 설명 없이 순수 JSON 배열만 반환하세요.
+예시: [{"qno":"173","status":"correct"},{"qno":"174","status":"incorrect"}]`;
+
+    try {
+      const content = await callGasOcrProxy(prompt, pageUrl, 'image/jpeg');
+      const rows = parseGradedJsonResponse(content);
+      let count = 0;
+      for (const row of rows) {
+        if (!row || typeof row !== 'object') continue;
+        const normQno = normalizeScannedQno(row.qno ?? row.problemNumber ?? row.num);
+        const st = String(row.status || '').trim().toLowerCase();
+        if (!normQno) continue;
+        if (st !== 'correct' && st !== 'incorrect') continue;
+        const displayNumber = normQno;
+        const problemNumber = /^\d+$/.test(normQno) ? parseInt(normQno, 10) : normQno;
+        merged.set(normQno, {
+          problemNumber,
+          displayNumber,
+          status: st
+        });
+        count += 1;
+      }
+      pageStats.push({ pageIndex: i, count, error: null });
+    } catch (err) {
+      pageStats.push({
+        pageIndex: i,
+        count: 0,
+        error: err?.message || '페이지 판독 실패'
+      });
+    }
+  }
+
+  const items = Array.from(merged.values()).sort((a, b) =>
+    compareNaturalQno(a.displayNumber, b.displayNumber)
+  );
+  if (typeof onProgress === 'function') {
+    onProgress({ current: pages.length, total: pages.length, status: 'done' });
+  }
+  return { items, pageStats };
+};
+
 export const callDeepseekAPI = async (apiKey, prompt, base64Image = null, mimeType = 'image/jpeg', model = 'deepseek-v4-flash-vision-exp') => {
   const activeKey = (apiKey && apiKey.trim()) || '';
   if (!activeKey) {

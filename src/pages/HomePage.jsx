@@ -7,6 +7,7 @@ import ViewModeToggle from '../components/ViewModeToggle';
 import StudyTimer from '../components/StudyTimer';
 import MathLearning from '../components/MathLearning';
 import MathGrowthMap from '../components/MathGrowthMap';
+import SelfStudyBulkModal from '../components/SelfStudyBulkModal';
 
 const formatDriveImageUrl = (url) => {
   if (!url || typeof url !== 'string') return url;
@@ -116,7 +117,7 @@ const StatusIndicator = ({ hw }) => {
 
 export default function HomePage() {
   const navigate = useNavigate();
-  const { data, isLoading, createHomework, createTest, updateTestInfo, deleteHomework, currentUser, isAdmin, login, logout, geminiApiKey, aiConfig, isAiConfigured, schedules, addSchedule, updateSchedule, deleteSchedule, promoBanners, mainBannerImage, addSelfStudyProblem, deleteSelfStudyProblem, updateSelfStudyProblem, registeredStudents, isDesktopMode } = useHomework();
+  const { data, isLoading, createHomework, createTest, updateTestInfo, deleteHomework, currentUser, isAdmin, login, logout, geminiApiKey, aiConfig, isAiConfigured, schedules, addSchedule, updateSchedule, deleteSchedule, promoBanners, mainBannerImage, addSelfStudyProblem, addSelfStudyProblemsBatch, deleteSelfStudyProblem, updateSelfStudyProblem, registeredStudents, isDesktopMode } = useHomework();
 
   const [activeTab, setActiveTabState] = useState(() => {
     try {
@@ -137,6 +138,8 @@ export default function HomePage() {
 
   // Self-Study Problem State & Modals (숙제 외 문제 보관함)
   const [isSelfStudyModalOpen, setIsSelfStudyModalOpen] = useState(false);
+  const [isSelfStudyBulkModalOpen, setIsSelfStudyBulkModalOpen] = useState(false);
+  const [showBulkCorrectCards, setShowBulkCorrectCards] = useState(false);
   const [selfStudyStudent, setSelfStudyStudent] = useState('');
   const [selfStudyWorkbook, setSelfStudyWorkbook] = useState('');
   const [selfStudyChapter, setSelfStudyChapter] = useState('');
@@ -936,6 +939,45 @@ export default function HomePage() {
   }, [data, currentUser, isAdmin, activeTab]);
 
   // Compute incorrect & difficult problems grouped by student and chapter subheaders
+  const selfStudyWorkbookSummary = React.useMemo(() => {
+    const agg = new Map();
+    const targetData = isAdmin ? data : filteredData;
+
+    targetData.forEach(section => {
+      (section.homeworks || []).forEach(hw => {
+        if (!isAdmin && currentUser) {
+          const normCurrent = String(currentUser).trim().replace(/이$/, '');
+          const normHw = String(hw.studentName || '').trim();
+          const matches = normHw === String(currentUser).trim() || normHw === normCurrent || (normHw && normCurrent && normHw.includes(normCurrent));
+          if (!matches) return;
+        }
+        (hw.submittedProblems || []).forEach(p => {
+          const isSelf = p.isSelfStudy || hw.isSelfStudy;
+          if (!isSelf) return;
+          const wb = String(p.workbook || '자율학습').trim() || '자율학습';
+          const sj = String(p.subject || '').trim();
+          const key = `${hw.studentName}::${sj}::${wb}`;
+          if (!agg.has(key)) {
+            agg.set(key, {
+              studentName: hw.studentName,
+              subject: sj,
+              workbook: wb,
+              total: 0,
+              correct: 0,
+              incorrect: 0
+            });
+          }
+          const entry = agg.get(key);
+          entry.total += 1;
+          if (p.status === 'correct') entry.correct += 1;
+          else if (p.status === 'incorrect') entry.incorrect += 1;
+        });
+      });
+    });
+
+    return Array.from(agg.values()).sort((a, b) => b.total - a.total);
+  }, [data, currentUser, isAdmin, filteredData]);
+
   const incorrectByStudent = React.useMemo(() => {
     const map = {};
     const targetData = isAdmin ? data : filteredData;
@@ -951,14 +993,22 @@ export default function HomePage() {
         
         const targetProblems = (hw.submittedProblems || []).filter(p => {
           const isSelf = p.isSelfStudy || hw.isSelfStudy;
+          const isBulkOcrOrRange = p.sourceMode === 'page_scan' || p.sourceMode === 'range_input';
           if (incorrectViewMode === 'current') {
             return p.status === 'incorrect';
           } else if (incorrectViewMode === 'bookmark') {
             return p.isBookmarked && !isSelf;
           } else if (incorrectViewMode === 'selfStudy') {
-            return isSelf;
+            if (!isSelf) return false;
+            if (!showBulkCorrectCards && isBulkOcrOrRange && p.status === 'correct' && !p.imageUrl && !p.memo) {
+              return false;
+            }
+            return true;
           } else {
-            // 'all' / history: all problems that are incorrect, was incorrect, attempts > 1, or bookmarked, or self-study
+            // 'all' / history: 대량 수집된 단순 맞음 항목은 복습함 오염 방지를 위해 제외
+            if (isSelf && isBulkOcrOrRange && p.status === 'correct' && !p.hasBeenIncorrect && !p.imageUrl && !p.memo) {
+              return false;
+            }
             return p.status === 'incorrect' || p.hasBeenIncorrect || (p.attempts > 1) || p.isBookmarked || isSelf || (p.history && p.history.some(h => h.status === 'incorrect'));
           }
         });
@@ -971,7 +1021,9 @@ export default function HomePage() {
             const isSelf = p.isSelfStudy || hw.isSelfStudy;
             let groupLabel = group ? group.label : (hw.title || '기본');
             if (isSelf) {
-              groupLabel = p.workbook ? `[자율학습] ${p.workbook} - ${p.chapter || ''}` : (group?.label || '[자율학습] 숙제 외 보관');
+              groupLabel = p.workbook
+                ? `[자율학습] ${p.workbook}${p.subject ? ' · ' + p.subject : ''}${p.chapter ? ' - ' + p.chapter : ''}`
+                : (group?.label || '[자율학습] 숙제 외 보관');
             }
 
             map[hw.studentName].push({
@@ -988,8 +1040,11 @@ export default function HomePage() {
               isBookmarked: p.isBookmarked || false,
               isSelfStudy: isSelf,
               workbook: p.workbook || '',
+              subject: p.subject || '',
               chapter: p.chapter || '',
               memo: p.memo || '',
+              sourceMode: p.sourceMode || '',
+              hasBeenIncorrect: Boolean(p.hasBeenIncorrect),
               history: p.history || []
             });
           });
@@ -1025,7 +1080,7 @@ export default function HomePage() {
         groupedSections: Object.values(subHeaderMap)
       };
     });
-  }, [data, currentUser, isAdmin, filteredData, incorrectViewMode]);
+  }, [data, currentUser, isAdmin, filteredData, incorrectViewMode, showBulkCorrectCards]);
 
   const handleReassign = (studentData) => {
     const now = new Date();
@@ -1549,35 +1604,59 @@ export default function HomePage() {
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setSelfStudyStudent(!isAdmin && currentUser ? currentUser : (allStudentNames[0] || ''));
-                  setSelfStudyWorkbook('');
-                  setSelfStudyChapter('');
-                  setSelfStudyImage(null);
-                  setSelfStudyMemo('');
-                  setSelfStudyProblemNumber('');
-                  setIsSelfStudyModalOpen(true);
-                }}
-                style={{
-                  padding: '8px 14px',
-                  borderRadius: '10px',
-                  border: '1px solid #3B82F6',
-                  backgroundColor: '#2563EB',
-                  color: '#FFFFFF',
-                  fontWeight: 'bold',
-                  fontSize: '13px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  boxShadow: '0 2px 10px rgba(37, 99, 235, 0.35)',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                <span>➕ 숙제 외 문제 등록</span>
-              </button>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelfStudyStudent(!isAdmin && currentUser ? currentUser : (allStudentNames[0] || ''));
+                    setSelfStudyWorkbook('');
+                    setSelfStudyChapter('');
+                    setSelfStudyImage(null);
+                    setSelfStudyMemo('');
+                    setSelfStudyProblemNumber('');
+                    setIsSelfStudyModalOpen(true);
+                  }}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: '10px',
+                    border: '1px solid #3B82F6',
+                    backgroundColor: '#2563EB',
+                    color: '#FFFFFF',
+                    fontWeight: 'bold',
+                    fontSize: '13px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    boxShadow: '0 2px 10px rgba(37, 99, 235, 0.35)',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  <span>➕ 숙제 외 문제 등록</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsSelfStudyBulkModalOpen(true)}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: '10px',
+                    border: '1px solid #10B981',
+                    backgroundColor: '#059669',
+                    color: '#FFFFFF',
+                    fontWeight: 'bold',
+                    fontSize: '13px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    boxShadow: '0 2px 10px rgba(16, 185, 129, 0.35)',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  <span>📚 문제집 일괄 수집</span>
+                </button>
+              </div>
             </div>
 
             {/* Filter Toggle: 전체 복습함 vs 미해결 오답 vs 어려웠던 문제 vs 숙제 외 자율학습 */}
@@ -1678,6 +1757,68 @@ export default function HomePage() {
                 <span>📖 숙제 외 문제</span>
               </button>
             </div>
+
+            {incorrectViewMode === 'selfStudy' && selfStudyWorkbookSummary.length > 0 && (
+              <div style={{
+                marginBottom: '18px',
+                padding: '12px 14px',
+                borderRadius: '12px',
+                backgroundColor: '#161B26',
+                border: '1px solid #334155',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#E2E8F0' }}>
+                    📊 수집된 문제집 현황
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowBulkCorrectCards(prev => !prev)}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '8px',
+                      border: showBulkCorrectCards ? '1px solid #10B981' : '1px solid #475569',
+                      backgroundColor: showBulkCorrectCards ? 'rgba(16, 185, 129, 0.16)' : '#1E293B',
+                      color: showBulkCorrectCards ? '#6EE7B7' : '#CBD5E1',
+                      fontSize: '11.5px',
+                      fontWeight: 'bold',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {showBulkCorrectCards ? '오답/첨부만 보기' : '맞은 문제도 카드로 보기'}
+                  </button>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  {selfStudyWorkbookSummary.map((row, sIdx) => (
+                    <div
+                      key={sIdx}
+                      style={{
+                        padding: '7px 11px',
+                        borderRadius: '10px',
+                        backgroundColor: '#0F172A',
+                        border: '1px solid #2A364F',
+                        fontSize: '12px',
+                        color: '#CBD5E1',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        flexWrap: 'wrap'
+                      }}
+                    >
+                      <strong style={{ color: '#93C5FD' }}>
+                        📘 {row.workbook}{row.subject ? ` · ${row.subject}` : ''}
+                      </strong>
+                      {isAdmin && <span style={{ color: '#94A3B8' }}>({row.studentName})</span>}
+                      <span>| 총 {row.total}문항</span>
+                      <span style={{ color: '#6EE7B7', fontWeight: 'bold' }}>⭕ {row.correct}</span>
+                      <span style={{ color: '#FCA5A5', fontWeight: 'bold' }}>❌ {row.incorrect}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {incorrectByStudent.length > 0 ? (
               <div style={{ marginBottom: '32px' }}>
@@ -1840,8 +1981,10 @@ export default function HomePage() {
                   ? '🎉 현재 미해결된 오답이 없습니다!' 
                   : (incorrectViewMode === 'bookmark' 
                       ? '⭐️ 보관된 숙제 문제가 없습니다.' 
-                      : (incorrectViewMode === 'selfStudy' 
-                          ? '📖 등록된 숙제 외 자율학습 문제가 없습니다. 위 [➕ 숙제 외 문제 등록] 버튼을 눌러 문제를 수집해보세요!' 
+                      : (incorrectViewMode === 'selfStudy'
+                          ? (selfStudyWorkbookSummary.length > 0
+                              ? '🎉 수집된 문제집 문항 중 미해결 오답이 없습니다! (위 현황판에서 맞은 문제도 펼쳐볼 수 있습니다)'
+                              : '📖 등록된 숙제 외 자율학습 문제가 없습니다. 위 [➕ 숙제 외 문제 등록] 또는 [📚 문제집 일괄 수집] 버튼을 눌러 문제를 수집해보세요!')
                           : '기록된 문제가 없습니다.'))}
               </div>
             )}
@@ -4132,6 +4275,20 @@ export default function HomePage() {
           </div>
         </div>
       )}
+
+      {/* Self Study Bulk Workbook Collector Modal */}
+      <SelfStudyBulkModal
+        isOpen={isSelfStudyBulkModalOpen}
+        onClose={() => setIsSelfStudyBulkModalOpen(false)}
+        isAdmin={isAdmin}
+        currentUser={currentUser}
+        allStudentNames={allStudentNames}
+        defaultStudent={!isAdmin && currentUser ? currentUser : (allStudentNames[0] || '')}
+        onSaveBatch={(studentName, items, meta) => {
+          addSelfStudyProblemsBatch(studentName, items, meta);
+          setIncorrectViewMode('selfStudy');
+        }}
+      />
 
       {/* Self Study Problem Detail Modal */}
       {selectedSelfStudyProblem && (
